@@ -42,7 +42,9 @@ keys = {
     "VR_OBS_ACC": "obs_acc",
     "VR_STATISTIC": "statistic",
     "VR_FCST_ROOT": "forecast_stage_root",
-    "VR_CCPA_ROOT": "ccpa_stage_root",
+    "VR_NEST": "domain",
+    "VR_OBS_TYPE": "obs_type",
+    "VR_OBS_ROOT": f"{info['obs_type']}_stage_root",
 }
 
 with open(sys.argv[2], "w") as out:
@@ -95,8 +97,9 @@ export NET=evs
 export COMPONENT=cam
 export RUN=atmos
 export VERIF_CASE=precip
-export NEST=conus
-export VERIF_TYPE=ccpa
+export NEST="$VR_NEST"
+export VERIF_TYPE="$VR_OBS_TYPE"
+obs_config="${VR_OBS_TYPE^^}"
 export MODELNAME="$VR_MODEL_ID"
 
 export DATA="$VR_RUN_DIR/work"
@@ -119,7 +122,11 @@ case "$VR_MODEL" in
         ;;
 esac
 prepared_root="$VR_RUN_DIR/input/prepared"
-export EVSINccpa="$VR_CCPA_ROOT"
+case "$VR_OBS_TYPE" in
+    ccpa) export EVSINccpa="$VR_OBS_ROOT" ;;
+    mrms) export EVSINmrms="$VR_OBS_ROOT" ;;
+    *) echo "ERROR: Unsupported precipitation observation: $VR_OBS_TYPE" >&2; exit 2 ;;
+esac
 
 export COMOUTsmall="$VR_RUN_DIR/comout"
 export MET_PLUS_OUT="$DATA/precip/METplus_output"
@@ -133,8 +140,8 @@ export FHR_INCR=1
 export job_name="vr_precip_${VR_MODEL_ID}_f${FHR}"
 
 mkdir -p "$DATA" "$COMOUTsmall"
-mkdir -p "$MET_PLUS_OUT/ccpa/out/confs" \
-         "$MET_PLUS_OUT/ccpa/out/logs"
+mkdir -p "$MET_PLUS_OUT/$VR_OBS_TYPE/out/confs" \
+         "$MET_PLUS_OUT/$VR_OBS_TYPE/out/logs"
 
 cd "$DATA"
 
@@ -163,7 +170,7 @@ echo "Step 1: EVS forecast PCPCombine"
 run_metplus.py -c "$machine_conf" \
     -c "$MET_PLUS_CONF/PCPCombine_fcstCAM.conf"
 
-prepared_source="$MET_PLUS_OUT/ccpa/pcp_combine/${MODELNAME}.t${IHOUR}z.f$(printf '%03d' "$VR_FHR").a${ACC}h.${NEST}.nc"
+prepared_source="$MET_PLUS_OUT/$VR_OBS_TYPE/pcp_combine/${MODELNAME}.t${IHOUR}z.f$(printf '%03d' "$VR_FHR").a${ACC}h.${NEST}.nc"
 require_file "$prepared_source"
 
 # EVS GridStat expects the operational prepared-forecast layout.
@@ -175,7 +182,7 @@ ln -s "$prepared_source" "$prepared_dest"
 echo "Prepared forecast: $prepared_dest"
 
 # ----------------------------------------------------------
-# 2. Prepare requested CCPA precipitation accumulation
+# 2. Prepare requested observation precipitation accumulation
 # ----------------------------------------------------------
 export STEP=stats
 
@@ -198,15 +205,31 @@ export MET_PLUS_CONF="$PARMevs/metplus_config/stats/cam/precip"
 stats_config="$PARMevs/evs_config/cam/config.evs.prod.stats.cam.atmos.precip.${VR_MODEL}"
 source "$stats_config"
 
-# Use the input bucket chosen by the planner (direct 3h or hourly).
+# Use the input bucket chosen by the planner.
 export OBS_ACC="$(printf '%02d' "$VR_OBS_ACC")"
 export FHR_START="$FHR" FHR_END="$FHR" FHR_INCR=1
 
-echo "Step 2: EVS CCPA PCPCombine"
-run_metplus.py -c "$machine_conf" \
-    -c "$MET_PLUS_CONF/PCPCombine_obsCCPA.conf"
+# Original MRMS feeds are gzip-compressed. Decompress only in this job's
+# private staging directory; the source symlinks and files remain untouched.
+if [[ "$VR_OBS_TYPE" == "mrms" ]]; then
+    shopt -s nullglob globstar
+    for compressed in "$VR_OBS_ROOT"/**/*.gb2.gz; do
+        output="${compressed%.gz}"
+        if [[ -e "$output" || -L "$output" ]]; then
+            echo "ERROR: Refusing to replace $output" >&2
+            exit 8
+        fi
+        gzip -dc -- "$compressed" > "$output.tmp"
+        require_file "$output.tmp"
+        mv -- "$output.tmp" "$output"
+    done
+fi
 
-prepared_obs="$MET_PLUS_OUT/ccpa/pcp_combine/ccpa.${VDATE}/ccpa.t${VHOUR}z.a${ACC}h.${NEST}.nc"
+echo "Step 2: EVS $obs_config PCPCombine"
+run_metplus.py -c "$machine_conf" \
+    -c "$MET_PLUS_CONF/PCPCombine_obs${obs_config}.conf"
+
+prepared_obs="$MET_PLUS_OUT/$VR_OBS_TYPE/pcp_combine/${VR_OBS_TYPE}.${VDATE}/${VR_OBS_TYPE}.t${VHOUR}z.a${ACC}h.${NEST}.nc"
 require_file "$prepared_obs"
 
 echo "Prepared observation: $prepared_obs"
@@ -229,7 +252,7 @@ if (( ${#widths[@]} == 0 )); then
     exit 8
 fi
 
-stat_root="$MET_PLUS_OUT/ccpa/grid_stat"
+stat_root="$MET_PLUS_OUT/$VR_OBS_TYPE/grid_stat"
 base_job_name="$job_name"
 
 shopt -s nullglob globstar
@@ -244,7 +267,7 @@ for width in "${widths[@]}"; do
     echo "GridStat: $GRID, neighborhood width $NBRHD_WIDTH"
 
     run_metplus.py -c "$machine_conf" \
-        -c "$MET_PLUS_CONF/GridStat_fcstCAM_obsCCPA.conf"
+        -c "$MET_PLUS_CONF/GridStat_fcstCAM_obs${obs_config}.conf"
 
     width_stats=(
         "$stat_root"/**/*_NBRHD"${BOOL_NBRHD}${NBRHD_WIDTH}"_*.stat

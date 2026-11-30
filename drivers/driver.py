@@ -915,7 +915,7 @@ def main(argv=None):
                 print(
                     f"Init {task['init_date']} "
                     f"{task['cycle']}Z / "
-                    f"F{task['fhr']:03d} / CCPA"
+                    f"F{task['fhr']:03d} / {task['obs_type'].upper()}"
                 )
                 print(f"{'=' * 50}")
 

@@ -6,6 +6,7 @@ import unittest
 
 from ush.precip_tasks import (
     build_precip_task, ccpa_relative, precip_request, resolve_ccpa,
+    mrms_relative, stage_precip_task,
 )
 
 
@@ -90,3 +91,57 @@ class PrecipTaskTest(unittest.TestCase):
             build_precip_task(cfg, '20261123', 0, 4, '/tmp', 3, 'categorical')
         task = build_precip_task(cfg, '20261123', 0, 4, '/tmp', 1, 'categorical')
         self.assertEqual(task['vhour'], '04')
+
+    def test_mrms_alaska_staging_and_fallback(self):
+        valid = dt.datetime(2026, 11, 27, 12)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            cfg = {
+                'experiment': {'name': 'ak_test', 'domain': 'ak'},
+                'model': {'id': 'hrrr', 'verification_profile': 'hrrr'},
+                'input': {'root': str(root / 'forecast')},
+                'observations': {'mrms_root': str(root / 'obs')},
+                'output': {'root': str(root / 'output')},
+                'verification': {'precip': {'mrms': {
+                    'accumulations': [3],
+                    'statistics': ['categorical', 'neighborhood'],
+                }}},
+            }
+            for offset in range(3):
+                end = valid - dt.timedelta(hours=offset)
+                path = root / 'obs' / mrms_relative(end, 1)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'GRIB')
+            task = build_precip_task(cfg, '20261126', 12, 24, root, 3, 'categorical')
+            self.assertEqual(task['obs_acc'], 1)
+            self.assertEqual(len(task['mrms_inputs']), 3)
+            self.assertEqual(task['forecast_inputs'][-1]['relative'],
+                             'hrrr.20261126/alaska/hrrr.t12z.wrfsfcf24.ak.grib2')
+            self.assertIn('PCPCombine_obsMRMS.conf', ' '.join(task['required_evs_files']))
+            self.assertTrue(task['run_dir'].endswith('precip_mrms_03h_categorical'))
+            for item in task['forecast_inputs']:
+                path = Path(item['source'])
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'GRIB')
+            for item in task['required_evs_files']:
+                path = root / item
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('test')
+            manifest = stage_precip_task(task)
+            self.assertTrue(manifest.is_file())
+            self.assertTrue((Path(task['run_dir']) / 'input/mrms' /
+                             task['mrms_inputs'][0]['relative']).is_symlink())
+            cfg['model'] = {'id': 'rrfsmem1', 'verification_profile': 'rrfsmem', 'member': 1}
+            task = build_precip_task(cfg, '20261126', 12, 24, root, 3, 'neighborhood')
+            self.assertIn('/m001/rrfs.t12z.m001.', task['forecast_inputs'][-1]['relative'])
+            self.assertTrue(task['forecast_inputs'][-1]['relative'].endswith('.ak.grib2'))
+            cfg['observations']['mrms_layout'] = 'raw'
+            cfg['observations']['mrms_source'] = 'direct'
+            task = build_precip_task(cfg, '20261126', 12, 24, root, 3, 'neighborhood')
+            self.assertTrue(task['mrms_inputs'][0]['source'].endswith(
+                'alaska/MultiSensorQPE/MultiSensor_QPE_03H_Pass2_00.00_20261127-120000.grib2.gz'))
+            self.assertEqual(task['mrms_inputs'][0]['relative'],
+                             'atmos.20261127/mrms/mrms.t12z.03h.ak.gb2.gz')
+            cfg['model'] = {'id': 'rrfs', 'verification_profile': 'rrfs'}
+            with self.assertRaisesRegex(ValueError, 'Unsupported precipitation'):
+                build_precip_task(cfg, '20261126', 12, 24, root, 3, 'categorical')

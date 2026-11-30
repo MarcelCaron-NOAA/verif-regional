@@ -11,7 +11,7 @@ import subprocess
 
 from ush.model_profiles import get_staging_template, validate_member
 
-# EVS-supported CONUS CCPA combinations implemented by this runner.
+# EVS-supported precipitation combinations implemented by this runner.
 ACCUMULATIONS = (1, 3, 24)
 STATISTICS = ("categorical", "neighborhood")
 PROFILES = ("rrfs", "hrrr", "rrfsmem")
@@ -22,14 +22,22 @@ SUPPORTED = {
     for statistic in STATISTICS
 }
 
+SUPPORTED.update({
+    (profile, "ak", "mrms", accumulation, statistic)
+    for profile in ("hrrr", "rrfsmem")
+    for accumulation in ACCUMULATIONS
+    for statistic in STATISTICS
+})
 
-def required_evs_files(profile):
+
+def required_evs_files(profile, obs_type="ccpa"):
+    obs = obs_type.upper()
     return (
         f"parm/evs_config/cam/config.evs.prod.prep.cam.atmos.precip.{profile}",
         f"parm/evs_config/cam/config.evs.prod.stats.cam.atmos.precip.{profile}",
         "parm/metplus_config/prep/cam/precip/PCPCombine_fcstCAM.conf",
-        "parm/metplus_config/stats/cam/precip/PCPCombine_obsCCPA.conf",
-        "parm/metplus_config/stats/cam/precip/GridStat_fcstCAM_obsCCPA.conf",
+        f"parm/metplus_config/stats/cam/precip/PCPCombine_obs{obs}.conf",
+        f"parm/metplus_config/stats/cam/precip/GridStat_fcstCAM_obs{obs}.conf",
         "parm/metplus_config/machine.conf",
     )
 
@@ -54,18 +62,18 @@ def precip_request(cfg):
 
     precip = verification["precip"]
 
-    if not isinstance(precip, dict) or set(precip) != {"ccpa"}:
+    if not isinstance(precip, dict) or set(precip) not in ({"ccpa"}, {"mrms"}):
         raise ValueError(
-            "Currently precipitation supports only precip.ccpa"
+            "Select one of precip.ccpa or precip.mrms per experiment"
         )
 
-    options = precip["ccpa"]
+    obs_type, options = next(iter(precip.items()))
 
     if not isinstance(options, dict) or set(options) != {
         "accumulations", "statistics"
     }:
         raise ValueError(
-            "precip.ccpa requires accumulations and statistics"
+            f"precip.{obs_type} requires accumulations and statistics"
         )
 
     accumulations = options["accumulations"]
@@ -79,7 +87,7 @@ def precip_request(cfg):
         or len(accumulations) != len(set(accumulations))
     ):
         raise ValueError(
-            "precip.ccpa.accumulations must contain "
+            f"precip.{obs_type}.accumulations must contain "
             "distinct supported accumulation periods: [1, 3, 24]"
         )
 
@@ -93,7 +101,7 @@ def precip_request(cfg):
         or len(statistics) != len(set(statistics))
     ):
         raise ValueError(
-            "precip.ccpa.statistics must contain distinct "
+            f"precip.{obs_type}.statistics must contain distinct "
             "values from [categorical, neighborhood]"
         )
 
@@ -128,9 +136,14 @@ def ccpa_relative(valid, accumulation):
 
 def resolve_ccpa(root, valid, accumulation, source="auto"):
     """Choose the first complete set of EVS-compatible CCPA buckets."""
+    return resolve_buckets(root, valid, accumulation, source, ccpa_relative)
+
+
+def resolve_buckets(root, valid, accumulation, source, relative):
+    """EVS CCPA and MRMS share the same accumulation fallback hierarchy."""
     hierarchy = {1: (1,), 3: (3, 1), 24: (24, 3, 1)}
     if accumulation not in hierarchy:
-        raise ValueError(f"Unsupported CCPA accumulation: {accumulation}")
+        raise ValueError(f"Unsupported precipitation accumulation: {accumulation}")
 
     if source == "auto":
         candidates = hierarchy[accumulation]
@@ -142,7 +155,7 @@ def resolve_ccpa(root, valid, accumulation, source="auto"):
         candidates = (3,)
     else:
         raise ValueError(
-            "CCPA source must be auto, direct, hourly, or 3hourly "
+            "Observation source must be auto, direct, hourly, or 3hourly "
             "(3hourly requires a 3- or 24-hour accumulation)"
         )
 
@@ -150,12 +163,39 @@ def resolve_ccpa(root, valid, accumulation, source="auto"):
         files = []
         for offset in range(accumulation - bucket, -1, -bucket):
             end = valid - dt.timedelta(hours=offset)
-            files.append((root / ccpa_relative(end, bucket), end))
+            files.append((root / relative(end, bucket), end))
         if all(nonempty_file(path) for path, _ in files):
             return bucket, files
 
     # Return the last candidate so the existing preflight reports missing files.
     return bucket, files
+
+
+def mrms_relative(valid, accumulation, layout="evs"):
+    """Alaska MRMS Pass2 input, either EVS-staged GRIB or original gzip."""
+    if layout == "evs":
+        return (
+            f"atmos.{valid:%Y%m%d}/mrms/"
+            f"mrms.t{valid:%H}z.{accumulation:02d}h.ak.gb2"
+        )
+    if layout == "raw":
+        return (
+            "alaska/MultiSensorQPE/"
+            f"MultiSensor_QPE_{accumulation:02d}H_Pass2_00.00_"
+            f"{valid:%Y%m%d-%H}0000.grib2.gz"
+        )
+    raise ValueError("observations.mrms_layout must be evs or raw")
+
+
+def precip_staging_template(profile, domain):
+    template = get_staging_template(profile)
+    if domain == "conus":
+        return template
+    if domain == "ak" and profile == "hrrr":
+        return template.replace("/conus/", "/alaska/").replace(".grib2", ".ak.grib2")
+    if domain == "ak" and profile == "rrfsmem":
+        return template.replace(".conus.grib2", ".ak.grib2")
+    raise ValueError(f"Unsupported precipitation template: {profile}/{domain}")
 
 
 def build_precip_task(
@@ -167,13 +207,15 @@ def build_precip_task(
     profile = model_cfg["verification_profile"]
     model_id = model_cfg["id"]
     domain = experiment["domain"]
+    # Default retained for existing direct CCPA planner callers.
+    obs_type = next(iter(cfg.get("verification", {}).get("precip", {"ccpa": {}})))
 
     if (
-        profile, domain, "ccpa", accumulation, statistic
+        profile, domain, obs_type, accumulation, statistic
     ) not in SUPPORTED:
         raise ValueError(
             "Unsupported precipitation verification combination: "
-            f"{profile}/{domain}/ccpa/{accumulation}/{statistic}"
+            f"{profile}/{domain}/{obs_type}/{accumulation}/{statistic}"
         )
 
     member = validate_member(profile, model_cfg.get("member"))
@@ -199,12 +241,12 @@ def build_precip_task(
 
     if accumulation == 3 and valid.hour % 3 != 0:
         raise ValueError(
-            "3-hour CCPA verification requires a 3-hourly valid time"
+            f"3-hour {obs_type.upper()} verification requires a 3-hourly valid time"
         )
 
     if accumulation == 24 and valid.hour != 12:
         raise ValueError(
-            "24-hour CCPA verification requires a 12Z valid time"
+            f"24-hour {obs_type.upper()} verification requires a 12Z valid time"
         )
 
     input_cfg = cfg["input"]
@@ -219,7 +261,7 @@ def build_precip_task(
             "Use input.template or input.templates, not both"
         )
 
-    staging_template = get_staging_template(profile)
+    staging_template = precip_staging_template(profile, domain)
     template = input_cfg.get(
         "template",
         templates.get("surface", staging_template),
@@ -256,39 +298,38 @@ def build_precip_task(
 
     observations = cfg.get("observations", {})
 
-    if "ccpa_root" not in observations:
-        raise ValueError(
-            "Set observations.ccpa_root to the installed CCPA "
-            "version root, e.g. /lfs/h1/ops/prod/com/ccpa/v4.2"
+    root_key = f"{obs_type}_root"
+    if root_key not in observations:
+        raise ValueError(f"Set observations.{root_key} to the input root")
+
+    obs_root = expanded_path(observations[root_key])
+    source_mode = observations.get(f"{obs_type}_source", "auto")
+    if obs_type == "ccpa":
+        obs_acc, obs_files = resolve_ccpa(
+            obs_root, valid, accumulation, source=source_mode,
+        )
+    else:
+        layout = observations.get("mrms_layout", "evs")
+        obs_acc, obs_files = resolve_buckets(
+            obs_root, valid, accumulation, source_mode,
+            lambda end, bucket: mrms_relative(end, bucket, layout),
         )
 
-    ccpa_root = expanded_path(observations["ccpa_root"])
-
-    obs_acc, obs_files = resolve_ccpa(
-        ccpa_root, 
-        valid, 
-        accumulation,
-        source=observations.get("ccpa_source", "auto"),
-    )
-
-    ccpa_inputs = []
-
+    obs_inputs = []
     for source, obs_valid in obs_files:
-        filename = source.name
-
-        ccpa_inputs.append({
-            "source": str(source),
-            # Staged layout expected by EVS's CCPA PCPCombine.
-            "relative": (
-                f"atmos.{obs_valid:%Y%m%d}/ccpa/{filename}"
-            ),
-        })
+        if obs_type == "ccpa":
+            relative = f"atmos.{obs_valid:%Y%m%d}/ccpa/{source.name}"
+        else:
+            relative = mrms_relative(obs_valid, obs_acc)
+            if source.name.endswith(".gz"):
+                relative += ".gz"
+        obs_inputs.append({"source": str(source), "relative": relative})
 
     output_root = expanded_path(cfg["output"]["root"])
 
     case_name = (
         f"{experiment['name']}_{init:%Y%m%d%H}_"
-        f"f{fhr:03d}_precip_ccpa_"
+        f"f{fhr:03d}_precip_{obs_type}_"
         f"{accumulation:02d}h_{statistic}"
     )
     evs_root = expanded_path(evs_root)
@@ -307,13 +348,13 @@ def build_precip_task(
         "vhour": valid.strftime("%H"),
         "accumulation": accumulation,
         "statistic": statistic,
-        "obs_type": "ccpa",
+        "obs_type": obs_type,
         "obs_acc": obs_acc,
         "forecast_inputs": forecast_inputs,
-        "ccpa_inputs": ccpa_inputs,
+        f"{obs_type}_inputs": obs_inputs,
         "run_dir": str(output_root / case_name),
         "evs_root": str(evs_root),
-        "required_evs_files": list(required_evs_files(profile)),
+        "required_evs_files": list(required_evs_files(profile, obs_type)),
     }
 
 
@@ -324,7 +365,7 @@ def show_precip_plan(task):
         f"(EVS profile: {task['model']})"
     )
     print(
-        "Verify:  CONUS CCPA APCP "
+        f"Verify:  {task['domain'].upper()} {task['obs_type'].upper()} APCP "
         f"{task['accumulation']}-hour {task['statistic']}"
     )
     print(
@@ -342,20 +383,19 @@ def show_precip_plan(task):
         if not nonempty_file(path):
             problems.append(f"Forecast missing/empty: {path}")
 
-    print(
-        f"CCPA inputs ({task['obs_acc']:02d}-hour buckets):"
-    )
-    for item in task["ccpa_inputs"]:
+    obs_type = task["obs_type"]
+    print(f"{obs_type.upper()} inputs ({task['obs_acc']:02d}-hour buckets):")
+    for item in task[f"{obs_type}_inputs"]:
         path = Path(item["source"])
         print(f"  {path}")
         if not nonempty_file(path):
-            problems.append(f"CCPA missing/empty: {path}")
+            problems.append(f"{obs_type.upper()} missing/empty: {path}")
 
     print(f"Output:  {task['run_dir']}")
     grid = {
-        "categorical": "G212",
-        "neighborhood": "G240",
-    }[task["statistic"]]
+        "conus": {"categorical": "G212", "neighborhood": "G240"},
+        "ak": {"categorical": "G216", "neighborhood": "G091"},
+    }[task["domain"]][task["statistic"]]
 
     print(
         f"Grid:    {grid} "
@@ -382,7 +422,8 @@ def stage_precip_task(task):
     """Stage inputs and create a reproducible precipitation manifest."""
     run = Path(task["run_dir"])
     fcst_root = run / "input" / "forecast"
-    obs_root = run / "input" / "ccpa"
+    obs_type = task["obs_type"]
+    obs_root = run / "input" / obs_type
 
     for folder in ("input", "jobs", "logs", "work"):
         (run / folder).mkdir(parents=True, exist_ok=True)
@@ -413,7 +454,7 @@ def stage_precip_task(task):
             fcst_root / item["relative"],
         )
 
-    for item in task["ccpa_inputs"]:
+    for item in task[f"{obs_type}_inputs"]:
         link_input(
             item["source"],
             obs_root / item["relative"],
@@ -426,7 +467,7 @@ def stage_precip_task(task):
     }
 
     manifest["forecast_stage_root"] = str(fcst_root)
-    manifest["ccpa_stage_root"] = str(obs_root)
+    manifest[f"{obs_type}_stage_root"] = str(obs_root)
 
     manifest["evs_fingerprints"] = {
         path: hashlib.sha256(
@@ -448,7 +489,7 @@ def stage_precip_task(task):
     target.write_text(json.dumps(manifest, indent=2) + "\n")
 
     print(
-        f"Staged {len(task['forecast_inputs']) + len(task['ccpa_inputs'])} "
+        f"Staged {len(task['forecast_inputs']) + len(task[f'{obs_type}_inputs'])} "
         f"input symlinks and wrote: {target}"
     )
     return target

@@ -1,0 +1,32 @@
+# Valid 12Z 2026-11-27; all three accumulation periods share one lead.
+experiment:
+  name: rrfsmem1_precip_mrms_ak
+  domain: ak
+  init_date: '20261126'
+  cycle: 12
+  forecast_hour: 24
+
+model:
+  id: rrfsmem1
+  verification_profile: rrfsmem
+  member: 1
+
+input:
+  root: /lfs/h1/ops/prod/com/rrfs/v1.0
+
+observations:
+  mrms_root: /lfs/h1/ops/prod/com/evs/v2.0/prep/cam
+  mrms_layout: evs
+  mrms_source: auto
+
+verification:
+  precip:
+    mrms:
+      accumulations: [3]
+      statistics: [categorical]
+
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+
+machine:
+  profile: ../machines/wcoss2.yaml

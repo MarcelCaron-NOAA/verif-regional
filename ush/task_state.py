@@ -32,6 +32,7 @@ IDENTITY_FIELDS = (
     "source",
     "obs_file",
     "ccpa_inputs",
+    "mrms_inputs",
     "evs_root",
     "env_setup",
     "fix_root",
