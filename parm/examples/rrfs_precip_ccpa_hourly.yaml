@@ -1,0 +1,31 @@
+
+experiment:
+  name: rrfs_precip_ccpa_hourly
+  domain: conus
+  init_date: '20261124'
+  cycle: 0
+  forecast_hour: 12
+
+model:
+  id: rrfs
+  verification_profile: rrfs
+
+input:
+  root: /lfs/h1/ops/prod/com/rrfs/v1.0
+
+observations:
+  ccpa_root: /lfs/h1/ops/prod/com/ccpa/v4.2
+  ccpa_source: hourly
+
+verification:
+  precip:
+    ccpa:
+      accumulations: [3]
+      statistics: [categorical]
+
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+
+machine:
+  profile: ../machines/wcoss2.yaml
+

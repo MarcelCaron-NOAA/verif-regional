@@ -31,6 +31,7 @@ if str(REPO) not in sys.path:
 
 from ush.evs_catalog import discover, check_field
 from ush.model_profiles import get_product_key, get_staging_template, get_var_set_num, validate_member
+from ush.precip_tasks import precip_request, build_precip_task, show_precip_plan, stage_precip_task
 from ush.task_planner import requested_hours, requested_cases
 from ush.task_state import ensure_safe_run, record_submission
 
@@ -696,7 +697,14 @@ def stage(s: dict):
 
 def job_details(s: dict):
     
-    if s.get("observation_mapping"):
+    if s.get("verification_case") == "precip":
+        job_name = (
+            f"vr_p{s['statistic'][0]}"
+            f"{s['accumulation']:02d}_"
+            f"{s['init_date'][4:]}{s['cycle']}"
+            f"_f{s['fhr']:03d}"
+        )
+    elif s.get("observation_mapping"):
         # Keep names short for PBS while distinguishing tasks.
         # Example: vr_m112000_f012 or vr_r112000_f012
         job_name = (
@@ -735,7 +743,12 @@ def write_job(s: dict, manifest_path: Path):
         raise ValueError('walltime must be HH:MM:SS')
     run = Path(s['run_dir'])
     job_name, log_file = job_details(s)
-    command = REPO / 'scripts' / 'stats' / 'run_grid2obs.sh'
+    runner = (
+        "run_precip.sh"
+        if s.get("verification_case") == "precip"
+        else "run_grid2obs.sh"
+    )
+    command = REPO / "scripts" / "stats" / runner
     lines = [
         '#!/usr/bin/env bash',
         f'#PBS -N {job_name}',
@@ -820,6 +833,140 @@ def main(argv=None):
         config_path = args.config.resolve()
         
         cfg = read_yaml(config_path)
+        
+        if "precip" in cfg.get("verification", {}):
+            requests = precip_request(cfg)
+            evs_root = expand(
+                args.evs_root
+                or os.getenv("VERIF_REGIONAL_EVS_ROOT")
+                or str(REPO / "evs")
+            )
+
+            machine_path = expand(
+                cfg["machine"]["profile"],
+                config_path.parent,
+            )
+            machine = read_yaml(machine_path)
+
+            experiment_env = cfg.get("environment") or {}
+            machine_env = machine.get("environment") or {}
+
+            exp_setup = experiment_env.get("setup_script") or ""
+            exp_fix = experiment_env.get("fix_root") or ""
+
+            env_setup = (
+                exp_setup or machine_env.get("setup_script") or ""
+            )
+            fix_root = (
+                exp_fix or machine_env.get("fix_root") or ""
+            )
+
+            env_base = (
+                config_path.parent if exp_setup else machine_path.parent
+            )
+            fix_base = (
+                config_path.parent if exp_fix else machine_path.parent
+            )
+
+            cases = [
+                (init_date, cycle, hour, accumulation, statistic)
+                for init_date, cycle, hour, in requested_cases(cfg)
+                for accumulation, statistic in requests
+            ]
+
+            if args.command == "submit":
+                if args.max_submit < 1:
+                    raise ValueError("--max-submit must be positive")
+                if len(cases) > args.max_submit:
+                    raise ValueError(
+                        f"Experiment contains {len(cases)} tasks, "
+                        f"exceeding --max-submit={args.max_submit}"
+                    )
+
+            prepared = []
+
+            for init_date, cycle, hour, accumulation, statistic in cases:
+                task = build_precip_task(
+                    cfg, init_date, cycle, hour, evs_root,
+                    accumulation, statistic,
+                )
+                task.update({
+                    "machine": machine,
+                    "machine_config": str(machine_path),
+                    "env_setup": (
+                        str(expand(env_setup, env_base))
+                        if env_setup else ""
+                    ),
+                    "fix_root": (
+                        str(expand(fix_root, fix_base))
+                        if fix_root else ""
+                    ),
+                    "variables": ["APCP"],
+                    "observation_mapping": False,
+                })
+
+                prepared.append(task)
+
+            processed = 0
+            failed = False
+
+            for task in prepared:
+                print(f"\n{'=' * 50}")
+                print(
+                    f"Init {task['init_date']} "
+                    f"{task['cycle']}Z / "
+                    f"F{task['fhr']:03d} / {task['obs_type'].upper()}"
+                )
+                print(f"{'=' * 50}")
+
+                problems = show_precip_plan(task)
+                if problems:
+                    failed = True
+                    if args.command == "plan":
+                        continue
+                    raise RuntimeError(
+                        "Precipitation preflight failed"
+                    )
+
+                if args.command == "plan":
+                    continue
+
+                ensure_safe_run(task)
+                manifest = stage_precip_task(task)
+
+                if args.command in ("write-job", "submit"):
+                    job = write_job(task, manifest)
+
+                    if args.command == "submit":
+                        result = subprocess.run(
+                            ["qsub", "-V", str(job)],
+                            check=True,
+                            capture_output=True,
+                            text=True,
+                        )
+
+                        job_id = result.stdout.strip()
+                        job_name, log_file = job_details(task)
+
+                        print("\nPBS job submitted")
+                        print(f"  Job ID:   {job_id}")
+                        print(f"  Job name: {job_name}")
+                        print(f"  Log:      {log_file}")
+
+                        submission = record_submission(
+                            task, job_id, job_name, log_file
+                        )
+                        print(f"  Submission: {submission}")
+
+                processed += 1
+
+            if args.command != "plan":
+                print(
+                    f"\nSummary: {processed} "
+                    f"{args.command} task(s)"
+                )
+
+            return 1 if failed else 0
 
         time_cases = requested_cases(cfg)
         requests = grid2obs_requests(cfg)
