@@ -1,0 +1,31 @@
+# Valid 12Z 2026-11-24; all three accumulation periods share one lead.
+experiment:
+  name: rrfsmem1_precip_ccpa_multiacc
+  domain: conus
+  init_date: '20261126'
+  cycle: 12
+  forecast_hour: 24
+
+model:
+  id: rrfsmem1
+  verification_profile: rrfsmem
+  member: 1
+
+input:
+  root: /lfs/h1/ops/prod/com/rrfs/v1.0
+
+observations:
+  ccpa_root: /lfs/h1/ops/prod/com/ccpa/v4.2
+  ccpa_source: auto
+
+verification:
+  precip:
+    ccpa:
+      accumulations: [1, 3, 24]
+      statistics: [categorical]
+
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+
+machine:
+  profile: ../machines/wcoss2.yaml
