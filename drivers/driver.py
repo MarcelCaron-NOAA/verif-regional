@@ -32,6 +32,7 @@ if str(REPO) not in sys.path:
 from ush.evs_catalog import discover, check_field
 from ush.model_profiles import get_product_key, get_staging_template, get_var_set_num, validate_member
 from ush.precip_tasks import precip_request, build_precip_task, show_precip_plan, stage_precip_task
+from ush.snowfall_tasks import snowfall_request, build_snowfall_task, show_snowfall_plan, stage_snowfall_task
 from ush.task_planner import requested_hours, requested_cases
 from ush.task_state import ensure_safe_run, record_submission
 
@@ -697,9 +698,9 @@ def stage(s: dict):
 
 def job_details(s: dict):
     
-    if s.get("verification_case") == "precip":
+    if s.get("verification_case") in ("precip", "snowfall"):
         job_name = (
-            f"vr_p{s['statistic'][0]}"
+            f"vr_{s['verification_case'][0]}{s['statistic'][0]}"
             f"{s['accumulation']:02d}_"
             f"{s['init_date'][4:]}{s['cycle']}"
             f"_f{s['fhr']:03d}"
@@ -743,11 +744,10 @@ def write_job(s: dict, manifest_path: Path):
         raise ValueError('walltime must be HH:MM:SS')
     run = Path(s['run_dir'])
     job_name, log_file = job_details(s)
-    runner = (
-        "run_precip.sh"
-        if s.get("verification_case") == "precip"
-        else "run_grid2obs.sh"
-    )
+    runner = {
+        "precip": "run_precip.sh",
+        "snowfall": "run_snowfall.sh",
+    }.get(s.get("verification_case"), "run_grid2obs.sh")
     command = REPO / "scripts" / "stats" / runner
     lines = [
         '#!/usr/bin/env bash',
@@ -834,8 +834,17 @@ def main(argv=None):
         
         cfg = read_yaml(config_path)
         
-        if "precip" in cfg.get("verification", {}):
-            requests = precip_request(cfg)
+        if any(family in cfg.get("verification", {}) for family in ("precip", "snowfall")):
+            if "snowfall" in cfg["verification"]:
+                requests = snowfall_request(cfg)
+                build_task, show_plan, stage_task = (
+                    build_snowfall_task, show_snowfall_plan, stage_snowfall_task
+                )
+            else:
+                requests = precip_request(cfg)
+                build_task, show_plan, stage_task = (
+                    build_precip_task, show_precip_plan, stage_precip_task
+                )
             evs_root = expand(
                 args.evs_root
                 or os.getenv("VERIF_REGIONAL_EVS_ROOT")
@@ -886,7 +895,7 @@ def main(argv=None):
             prepared = []
 
             for init_date, cycle, hour, accumulation, statistic in cases:
-                task = build_precip_task(
+                task = build_task(
                     cfg, init_date, cycle, hour, evs_root,
                     accumulation, statistic,
                 )
@@ -901,7 +910,7 @@ def main(argv=None):
                         str(expand(fix_root, fix_base))
                         if fix_root else ""
                     ),
-                    "variables": ["APCP"],
+                    "variables": task.get("variables", ["APCP"]),
                     "observation_mapping": False,
                 })
 
@@ -919,20 +928,20 @@ def main(argv=None):
                 )
                 print(f"{'=' * 50}")
 
-                problems = show_precip_plan(task)
+                problems = show_plan(task)
                 if problems:
                     failed = True
                     if args.command == "plan":
                         continue
                     raise RuntimeError(
-                        "Precipitation preflight failed"
+                        "Gridded verification preflight failed"
                     )
 
                 if args.command == "plan":
                     continue
 
                 ensure_safe_run(task)
-                manifest = stage_precip_task(task)
+                manifest = stage_task(task)
 
                 if args.command in ("write-job", "submit"):
                     job = write_job(task, manifest)
