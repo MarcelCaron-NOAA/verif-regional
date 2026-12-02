@@ -34,6 +34,7 @@ from ush.model_profiles import get_product_key, get_staging_template, get_var_se
 from ush.precip_tasks import precip_request, build_precip_task, show_precip_plan, stage_precip_task
 from ush.snowfall_tasks import snowfall_request, build_snowfall_task, show_snowfall_plan, stage_snowfall_task
 from ush.radar_tasks import radar_request, build_radar_task, show_radar_plan, stage_radar_task
+from ush.severe_tasks import severe_request, build_severe_task, show_severe_plan, stage_severe_task
 from ush.task_planner import requested_hours, requested_cases
 from ush.task_state import ensure_safe_run, record_submission
 
@@ -699,7 +700,9 @@ def stage(s: dict):
 
 def job_details(s: dict):
     
-    if s.get("verification_case") == "radar":
+    if s.get("verification_case") == "severe":
+        job_name = f"vr_sv{s['init_date'][4:]}{s['cycle']}_f{s['fhr']:03d}"
+    elif s.get("verification_case") == "radar":
         job_name = f"vr_rd{s['init_date'][4:]}{s['cycle']}_f{s['fhr']:03d}"
     elif s.get("verification_case") in ("precip", "snowfall"):
         job_name = (
@@ -751,6 +754,7 @@ def write_job(s: dict, manifest_path: Path):
         "precip": "run_precip.sh",
         "snowfall": "run_snowfall.sh",
         "radar": "run_radar.sh",
+        "severe": "run_severe.sh",
     }.get(s.get("verification_case"), "run_grid2obs.sh")
     command = REPO / "scripts" / "stats" / runner
     lines = [
@@ -838,8 +842,13 @@ def main(argv=None):
         
         cfg = read_yaml(config_path)
         
-        if any(family in cfg.get("verification", {}) for family in ("precip", "snowfall", "radar")):
-            if "radar" in cfg["verification"]:
+        if any(family in cfg.get("verification", {}) for family in ("precip", "snowfall", "radar", "severe")):
+            if "severe" in cfg["verification"]:
+                requests = severe_request(cfg)
+                build_task, show_plan, stage_task = (
+                    build_severe_task, show_severe_plan, stage_severe_task
+                )
+            elif "radar" in cfg["verification"]:
                 requests = radar_request(cfg)
                 build_task, show_plan, stage_task = (
                     build_radar_task, show_radar_plan, stage_radar_task
