@@ -126,6 +126,13 @@ PY
         needle="\${$key}"
         MODEL_PCP_COMBINE_COMMAND="${MODEL_PCP_COMBINE_COMMAND//"$needle"/"${!key}"}"
     done
+
+    # EVS's generated job scripts remove one layer of quote escaping.
+    # Reproduce that behavior when invoking METplus directly.
+    if [[ "$VR_MODEL" == hrrr ]]; then
+        MODEL_PCP_COMBINE_COMMAND="${MODEL_PCP_COMBINE_COMMAND//\\\"/\"}"
+    fi
+
     export job_name="vr_snow_${VAR_NAME}_prep"
     echo "PCPCombine: $VAR_NAME ${ACC}h"
     run_metplus.py -c "$machine_conf" -c "$MET_PLUS_CONF/PCPCombine_fcstCAM.conf"
