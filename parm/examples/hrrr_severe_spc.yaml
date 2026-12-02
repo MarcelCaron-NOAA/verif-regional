@@ -1,0 +1,30 @@
+# Valid 12Z 2026-11-25; severe reference is delayed seven days.
+experiment:
+  name: hrrr_severe_spc_prepared
+  domain: conus
+  init_date: '20261124'
+  cycle: 12
+  forecast_hour: 24
+
+model:
+  id: hrrr
+  verification_profile: hrrr
+
+input:
+  root: /lfs/h1/ops/prod/com/evs/v2.0/prep/cam
+  severe_source: prepared
+
+observations:
+  spc_root: /lfs/h1/ops/prod/com/evs/v2.0/prep/cam
+  # spcotlk_root defaults to spc_root.
+
+verification:
+  severe:
+    spc:
+      products: [lsr, ppf]
+
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+
+machine:
+  profile: ../machines/wcoss2.yaml
