@@ -1,0 +1,30 @@
+# Valid 12Z 2026-11-30. Uses EVS-prepared radar NetCDFs.
+experiment:
+  name: rrfsmem1_radar_mrms
+  domain: conus
+  init_date: '20261130'
+  cycle: 0
+  forecast_hour: 12
+
+model:
+  id: rrfsmem1
+  verification_profile: rrfsmem
+  member: 1
+
+input:
+  root: /lfs/h1/ops/prod/com/rrfs/v1.0
+
+observations:
+  mrms_root: /lfs/h1/ops/prod/com/evs/v2.0/prep/cam
+  # spcotlk_root defaults to mrms_root.
+
+verification:
+  radar:
+    mrms:
+      variables: [REFC, RETOP]
+
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+
+machine:
+  profile: ../machines/wcoss2.yaml
