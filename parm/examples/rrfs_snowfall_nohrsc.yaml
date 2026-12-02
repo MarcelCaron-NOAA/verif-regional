@@ -1,0 +1,30 @@
+# Valid 12Z 2026-11-27; F024 uses F018/F000 as accumulation endpoints.
+experiment:
+  name: rrfs_snowfall_nohrsc
+  domain: conus
+  init_date: '20261126'
+  cycle: 12
+  forecast_hour: 24
+
+model:
+  id: rrfs
+  verification_profile: rrfs
+
+input:
+  root: /lfs/h1/ops/prod/com/rrfs/v1.0
+
+observations:
+  nohrsc_root: /lfs/h1/ops/prod/dcom
+
+verification:
+  snowfall:
+    nohrsc:
+      variables: [WEASD, SNOD, ASNOW]
+      accumulations: [6, 24]
+      statistics: [categorical, neighborhood]
+
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+
+machine:
+  profile: ../machines/wcoss2.yaml

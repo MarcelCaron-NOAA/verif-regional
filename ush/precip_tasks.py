@@ -365,7 +365,8 @@ def show_precip_plan(task):
         f"(EVS profile: {task['model']})"
     )
     print(
-        f"Verify:  {task['domain'].upper()} {task['obs_type'].upper()} APCP "
+        f"Verify:  {task['domain'].upper()} {task['obs_type'].upper()} "
+        f"{', '.join(task.get('variables', ['APCP']))} "
         f"{task['accumulation']}-hour {task['statistic']}"
     )
     print(
@@ -396,6 +397,9 @@ def show_precip_plan(task):
         "conus": {"categorical": "G212", "neighborhood": "G240"},
         "ak": {"categorical": "G216", "neighborhood": "G091"},
     }[task["domain"]][task["statistic"]]
+
+    if task.get("verification_case") == "snowfall" and task["statistic"] == "neighborhood":
+        grid = "OBS (native NOHRSC)"
 
     print(
         f"Grid:    {grid} "
