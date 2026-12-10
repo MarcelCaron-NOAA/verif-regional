@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from ush.precip_tasks import (
+from ush.stats.precip_tasks import (
     build_precip_task, ccpa_relative, precip_request, resolve_ccpa,
     mrms_relative, stage_precip_task,
 )

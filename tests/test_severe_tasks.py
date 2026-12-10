@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from ush.severe_tasks import build_severe_task, severe_request, show_severe_plan, stage_severe_task
+from ush.stats.severe_tasks import build_severe_task, severe_request, show_severe_plan, stage_severe_task
 from ush.task_state import ensure_safe_run
 
 

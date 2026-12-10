@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from ush.model_profiles import get_staging_template, validate_member
-from ush.precip_tasks import expanded_path, nonempty_file, stage_precip_task
+from ush.stats.precip_tasks import expanded_path, nonempty_file, stage_precip_task
 
 PREP_DIR = 'parm/metplus_config/prep/cam/severe'
 STATS_DIR = 'parm/metplus_config/stats/cam/severe'
