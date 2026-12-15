@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from ush.radar_tasks import build_radar_task, radar_request, show_radar_plan, stage_radar_task
+from ush.stats.radar_tasks import build_radar_task, radar_request, show_radar_plan, stage_radar_task
 from ush.task_state import ensure_safe_run
 
 

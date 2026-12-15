@@ -5,7 +5,7 @@ from pathlib import Path
 import runpy
 
 from ush.model_profiles import get_staging_template, validate_member
-from ush.precip_tasks import expanded_path, stage_precip_task, show_precip_plan
+from ush.stats.precip_tasks import expanded_path, stage_precip_task, show_precip_plan
 
 
 ACCUMULATIONS = (6, 24)

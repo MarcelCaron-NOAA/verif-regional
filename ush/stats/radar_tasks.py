@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from ush.model_profiles import get_staging_template, validate_member
-from ush.precip_tasks import expanded_path, nonempty_file, stage_precip_task
+from ush.stats.precip_tasks import expanded_path, nonempty_file, stage_precip_task
 
 # Domain/product mapping from EVS evs_cam_stats_radar.sh and its parent.
 DOMAIN_SETTINGS = {'conus': ('conus', 'G227'), 'ak': ('alaska', 'G091')}

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Minimal, intentionally narrow verif-regional experiment driver.
-
-First supported case: RRFS CONUS 2-m temperature / METAR / one FHR.
-Does not call EVS dev/ or jobs/. Requires PyYAML (`import yaml`).
+"""Regional forecast verification driver: plan, stage and submit MET/METplus
+verification using EVS scientific configurations. For independent plotting,
+run driver.py plot --help.
 """
 from __future__ import annotations
 
@@ -29,12 +28,12 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from ush.evs_catalog import discover, check_field
+from ush.stats.evs_catalog import discover, check_field
 from ush.model_profiles import get_product_key, get_staging_template, get_var_set_num, validate_member
-from ush.precip_tasks import precip_request, build_precip_task, show_precip_plan, stage_precip_task
-from ush.snowfall_tasks import snowfall_request, build_snowfall_task, show_snowfall_plan, stage_snowfall_task
-from ush.radar_tasks import radar_request, build_radar_task, show_radar_plan, stage_radar_task
-from ush.severe_tasks import severe_request, build_severe_task, show_severe_plan, stage_severe_task
+from ush.stats.precip_tasks import precip_request, build_precip_task, show_precip_plan, stage_precip_task
+from ush.stats.snowfall_tasks import snowfall_request, build_snowfall_task, show_snowfall_plan, stage_snowfall_task
+from ush.stats.radar_tasks import radar_request, build_radar_task, show_radar_plan, stage_radar_task
+from ush.stats.severe_tasks import severe_request, build_severe_task, show_severe_plan, stage_severe_task
 from ush.task_planner import requested_hours, requested_cases
 from ush.task_state import ensure_safe_run, record_submission
 
@@ -784,7 +783,11 @@ def write_job(s: dict, manifest_path: Path):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == 'plot':
+        from scripts.plots.run import main as plot_main
+        return plot_main(argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__, epilog="For independent plotting: driver.py plot --help")
     parser.add_argument(
         'command',
         choices=['plan', 'stage', 'write-job', 'submit', 'list-variables']

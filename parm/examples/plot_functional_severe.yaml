@@ -1,0 +1,30 @@
+# A previously verified case with reports and EVS STAT reference available
+# on December 2. Check that the archive still contains these files.
+name: functional_severe_v1
+dataset_defaults:
+  source: evs
+  root: /lfs/h2/emc/vpppg/noscrub/emc.vpppg/evs/v2.0/stats/cam
+datasets: [rrfs, hrrr, rrfsmem1]
+dates:
+  by: valid
+  start: '20261123'
+  end: '20261123'
+selection:
+  regions: [CONUS]
+  init_hours: [12]
+  forecast_hours: [24]
+plots:
+  - type: roc
+    family: severe
+    observation: lsr
+    variables: [Prob_MXUPHL25_A24_geHWT]
+  - type: fhrmean
+    family: severe
+    observation: lsr
+    variables: [Prob_MXUPHL25_A24_geHWT]
+    line_type: PSTD
+    metrics: [ROC_AUC]
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional-plots
+machine:
+  profile: ../machines/wcoss2.yaml

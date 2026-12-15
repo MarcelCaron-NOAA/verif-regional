@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ush.snowfall_tasks import build_snowfall_task, snowfall_request, stage_snowfall_task, CATALOG
+from ush.stats.snowfall_tasks import build_snowfall_task, snowfall_request, stage_snowfall_task, CATALOG
 from ush.task_state import ensure_safe_run
 
 
