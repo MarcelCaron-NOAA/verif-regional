@@ -1,0 +1,1849 @@
+# Regional variable/level definitions ported from pinned EVS ush/cam/settings.py.
+dataset_definitions:
+  hrrr:
+    label: HRRR
+    style: hrrr
+  rap:
+    label: RAP
+    style: rap
+  rrfs:
+    label: RRFS
+    style: rrfs
+  rrfs_firewxnest:
+    label: RRFS FireWX Nest
+    style: rrfs_firewxnest
+  rrfsmem1:
+    label: REFS Mem. 1
+    style: rrfsmem1
+  rrfsmem2:
+    label: REFS Mem. 2
+    style: rrfsmem2
+  rrfsmem3:
+    label: REFS Mem. 3
+    style: rrfsmem3
+  rrfsmem4:
+    label: REFS Mem. 4
+    style: rrfsmem4
+  rrfsmem5:
+    label: REFS Mem. 5
+    style: rrfsmem5
+styles:
+  model1:
+    color: '#000000'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  model2:
+    color: '#fb2020'
+    marker: ^
+    markersize: 11
+    linestyle: solid
+    linewidth: 1.8
+  model3:
+    color: '#1e3cff'
+    marker: X
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  model4:
+    color: '#00dc00'
+    marker: P
+    markersize: 11
+    linestyle: solid
+    linewidth: 1.8
+  model5:
+    color: '#e69f00'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  model6:
+    color: '#56b4e9'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  model7:
+    color: '#696969'
+    marker: s
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  model8:
+    color: '#8400c8'
+    marker: D
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  model9:
+    color: '#d269c1'
+    marker: s
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  model10:
+    color: '#f0e492'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  obs:
+    color: '#aaaaaa'
+    marker: None
+    markersize: 0
+    linestyle: solid
+    linewidth: 1.8
+  rap:
+    color: '#8400c8'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  hrrr:
+    color: '#fb2020'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  rrfs:
+    color: '#000000'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  rrfs_firewxnest:
+    color: '#000000'
+    marker: ^
+    markersize: 11
+    linestyle: solid
+    linewidth: 1.8
+  rrfsmem1:
+    color: '#1e3cff'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  rrfsmem2:
+    color: '#00dc00'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  rrfsmem3:
+    color: '#e69f00'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  rrfsmem4:
+    color: '#56b4e9'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+  rrfsmem5:
+    color: '#696969'
+    marker: o
+    markersize: 10
+    linestyle: solid
+    linewidth: 1.8
+variable_names:
+  TMP: Temperature
+  TMP_Z0_mean: Temperature
+  HGT: Geopotential Height
+  HGT_WV1_0-3: 'Geopotential Height: Waves 0-3'
+  HGT_WV1_4-9: 'Geopotential Height: Waves 4-9'
+  HGT_WV1_10-20: 'Geopotential Height: Waves 10-20'
+  HGT_WV1_0-20: 'Geopotential Height: Waves 0-20'
+  RH: Relative Humidity
+  SPFH: Specific Humidity
+  DPT: Dewpoint Temperature
+  TDO: Observed Dew Point
+  UGRD: Zonal Wind Speed
+  VGRD: Meridional Wind Speed
+  UGRD_VGRD: Vector Wind
+  WIND: Wind Speed
+  GUST: Wind Gust
+  GUSTsfc: Wind Gust
+  CAPE: Convective Available Potential Energy
+  SBCAPE: Surface-Based Convective Available Potential Energy
+  MLCAPE: Mixed-Layer Convective Available Potential Energy
+  PRES: Pressure
+  PRMSL: Pressure Reduced to MSL
+  MSLMA: Mean Sea Level Pressure
+  MSLET: Mean Sea Level Pressure
+  MSLP: Mean Sea Level Pressure
+  O3MR: Ozone Mixing Ratio
+  TOZNE: Total Ozone
+  OZCON1: OZCON1
+  HPBL: Planetary Boundary Layer Height
+  TSOIL: Soil Temperature
+  SOILW: Volumetric Soil Moisture Content
+  WEASD: Accum. Snow Depth Water Equiv.
+  WEASD_A06: 6-hour Accum. Snow Depth Water Equiv.
+  WEASD_06: 6-hour Accum. Snow Depth Water Equiv.
+  WEASD_24: 24-hour Accum. Snow Depth Water Equiv.
+  SNOD: Accum. Snow Depth
+  SNOD_A06: 6-hour Accum. Snow Depth
+  SNOD_06: 6-hour Accum. Snow Depth
+  SNOD_24: 24-hour Accum. Snow Depth
+  ASNOW: Accumulated Snowfall
+  ASNOW_A06: 6-hour Accumulated Snowfall
+  ASNOW_06: 6-hour Accumulated Snowfall
+  ASNOW_24: 24-hour Accumulated Snowfall
+  APCP: Accumulated Precipitation
+  APCP_01: Accumulated Precipitation
+  APCP_03: Accumulated Precipitation
+  APCP_06: Accumulated Precipitation
+  APCP_24: Accumulated Precipitation
+  PWAT: Precipitable Water
+  PTYPE: Precipitation Type
+  CWAT: Cloud Water
+  TCDC: Cloud Area Fraction
+  HGTCLDCEIL: Cloud Ceiling Height
+  VIS: Visibility
+  sst: Sea Surface Temperature
+  ssh: Sea Surface Height
+  ice_coverage: Sea Ice Concentration
+  sss: Sea Surface Salinity
+  ICEC_Z0_mean: Sea Ice Concentration
+  ICESEV: Icing Severity
+  REFC: Composite Reflectivity
+  REFD: Above Ground Level Reflectivity
+  RETOP: Echo Top Height
+  Prob_MXUPHL25_A24_geHWT: 2-5km UH - Surrogate Severe
+  WIND_ENS_FREQ_ge20.58: Wind speed >= 40kt
+  APCP_24_ENS_FREQ_gt1: APCP_24hr > 1 mm
+  APCP_24_ENS_FREQ_gt2: APCP_24hr > 2 mm
+  APCP_24_ENS_FREQ_gt5: APCP_24hr > 5 mm
+  APCP_24_ENS_FREQ_gt10: APCP_24hr > 10 mm
+  APCP_24_ENS_FREQ_gt20: APCP_24hr > 20 mm
+  APCP_24_ENS_FREQ_gt25: APCP_24hr > 25 mm
+  APCP_24_ENS_FREQ_gt50: APCP_24hr > 50 mm
+variable_definitions:
+  radar_mrms:
+    CTC:
+      REFC:
+        fcst_var_names:
+        - REFC
+        obs_var_names:
+        - MergedReflectivityQCComposite
+        - MergedReflectivityQComposite
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - Z500
+      RETOP:
+        fcst_var_names:
+        - RETOP
+        obs_var_names:
+        - EchoTop18
+        fcst_var_levels:
+        - L0
+        - Z1000
+        obs_var_levels:
+        - L0
+        - Z500
+      REFD:
+        fcst_var_names:
+        - REFD
+        obs_var_names:
+        - SeamlessHSR
+        fcst_var_levels:
+        - L0
+        - Z1000
+        obs_var_levels:
+        - L0
+        - Z500
+    NBRCTC:
+      REFC:
+        fcst_var_names:
+        - REFC
+        obs_var_names:
+        - MergedReflectivityQCComposite
+        - MergedReflectivityQComposite
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - Z500
+      RETOP:
+        fcst_var_names:
+        - RETOP
+        obs_var_names:
+        - EchoTop18
+        fcst_var_levels:
+        - L0
+        - Z1000
+        obs_var_levels:
+        - L0
+        - Z500
+      REFD:
+        fcst_var_names:
+        - REFD
+        obs_var_names:
+        - SeamlessHSR
+        fcst_var_levels:
+        - L0
+        - Z1000
+        obs_var_levels:
+        - L0
+        - Z500
+    NBRCNT:
+      REFC:
+        fcst_var_names:
+        - REFC
+        obs_var_names:
+        - MergedReflectivityQCComposite
+        - MergedReflectivityQComposite
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - Z500
+      RETOP:
+        fcst_var_names:
+        - RETOP
+        obs_var_names:
+        - EchoTop18
+        fcst_var_levels:
+        - L0
+        - Z1000
+        obs_var_levels:
+        - L0
+        - Z500
+      REFD:
+        fcst_var_names:
+        - REFD
+        obs_var_names:
+        - SeamlessHSR
+        fcst_var_levels:
+        - L0
+        - Z1000
+        obs_var_levels:
+        - L0
+        - Z500
+  severe_lsr:
+    NBRCNT:
+      Prob_MXUPHL25_A24_geHWT:
+        fcst_var_names:
+        - Prob_MXUPHL25_A24_geHWT
+        obs_var_names:
+        - LSR_PPF
+        fcst_var_levels:
+        - A1
+        - A24
+        obs_var_levels:
+        - '*,*'
+    NBRCTC:
+      Prob_MXUPHL25_A24_geHWT:
+        fcst_var_names:
+        - Prob_MXUPHL25_A24_geHWT
+        obs_var_names:
+        - LSR_PPF
+        fcst_var_levels:
+        - A1
+        - A24
+        obs_var_levels:
+        - '*,*'
+    PSTD:
+      Prob_MXUPHL25_A24_geHWT:
+        fcst_var_names:
+        - Prob_MXUPHL25_A24_geHWT
+        obs_var_names:
+        - Fscale_mask
+        fcst_var_levels:
+        - A1
+        - A24
+        obs_var_levels:
+        - '*,*'
+  grid2obs_raob:
+    SL1L2:
+      HGT:
+        fcst_var_names:
+        - HGT
+        obs_var_names:
+        - HGT
+        fcst_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+        obs_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+      TMP:
+        fcst_var_names:
+        - TMP
+        obs_var_names:
+        - TMP
+        fcst_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+        obs_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+      UGRD:
+        fcst_var_names:
+        - UGRD
+        obs_var_names:
+        - UGRD
+        fcst_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+        obs_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+      VGRD:
+        fcst_var_names:
+        - VGRD
+        obs_var_names:
+        - VGRD
+        fcst_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+        obs_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+      SPFH:
+        fcst_var_names:
+        - SPFH
+        obs_var_names:
+        - SPFH
+        fcst_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+        obs_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+      SBCAPE:
+        fcst_var_names:
+        - CAPE
+        obs_var_names:
+        - CAPE
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - L100000-0
+      MLCAPE:
+        fcst_var_names:
+        - CAPE
+        obs_var_names:
+        - MLCAPE
+        fcst_var_levels:
+        - P90-0
+        obs_var_levels:
+        - L90000-0
+      HPBL:
+        fcst_var_names:
+        - HPBL
+        obs_var_names:
+        - HPBL
+        fcst_var_levels:
+        - L0
+        - PBL
+        obs_var_levels:
+        - L0
+    VL1L2:
+      UGRD_VGRD:
+        fcst_var_names:
+        - UGRD_VGRD
+        obs_var_names:
+        - UGRD_VGRD
+        fcst_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+        obs_var_levels:
+        - P1000
+        - P975
+        - P950
+        - P925
+        - P900
+        - P875
+        - P850
+        - P825
+        - P800
+        - P775
+        - P750
+        - P725
+        - P700
+        - P675
+        - P650
+        - P625
+        - P600
+        - P575
+        - P550
+        - P525
+        - P500
+        - P475
+        - P450
+        - P425
+        - P400
+        - P375
+        - P350
+        - P325
+        - P300
+        - P275
+        - P250
+        - P225
+        - P200
+        - P175
+        - P150
+        - P125
+        - P100
+        - P75
+        - P50
+        - P30
+        - P20
+        - P10
+    CTC:
+      SBCAPE:
+        fcst_var_names:
+        - CAPE
+        obs_var_names:
+        - CAPE
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - L100000-0
+      MLCAPE:
+        fcst_var_names:
+        - CAPE
+        obs_var_names:
+        - MLCAPE
+        fcst_var_levels:
+        - P90-0
+        obs_var_levels:
+        - L90000-0
+      HPBL:
+        fcst_var_names:
+        - HPBL
+        obs_var_names:
+        - HPBL
+        fcst_var_levels:
+        - L0
+        - PBL
+        obs_var_levels:
+        - L0
+  grid2obs_metar:
+    SL1L2:
+      TMP2m:
+        fcst_var_names:
+        - TMP
+        obs_var_names:
+        - TMP
+        fcst_var_levels:
+        - Z2
+        obs_var_levels:
+        - Z2
+      DPT2m:
+        fcst_var_names:
+        - DPT
+        obs_var_names:
+        - DPT
+        fcst_var_levels:
+        - Z2
+        obs_var_levels:
+        - Z2
+      RH2m:
+        fcst_var_names:
+        - RH
+        obs_var_names:
+        - RH
+        fcst_var_levels:
+        - Z2
+        obs_var_levels:
+        - Z2
+      MSLP:
+        fcst_var_names:
+        - MSLET
+        - MSLMA
+        obs_var_names:
+        - PRMSL
+        fcst_var_levels:
+        - Z0
+        obs_var_levels:
+        - Z0
+      UGRD10m:
+        fcst_var_names:
+        - UGRD
+        obs_var_names:
+        - UGRD
+        fcst_var_levels:
+        - Z10
+        obs_var_levels:
+        - Z10
+      VGRD10m:
+        fcst_var_names:
+        - VGRD
+        obs_var_names:
+        - VGRD
+        fcst_var_levels:
+        - Z10
+        obs_var_levels:
+        - Z10
+      WIND10m:
+        fcst_var_names:
+        - WIND
+        obs_var_names:
+        - WIND
+        fcst_var_levels:
+        - Z10
+        obs_var_levels:
+        - Z10
+      GUSTsfc:
+        fcst_var_names:
+        - GUST
+        obs_var_names:
+        - GUST
+        fcst_var_levels:
+        - Z0
+        obs_var_levels:
+        - Z0
+    VL1L2:
+      UGRD_VGRD10m:
+        fcst_var_names:
+        - UGRD_VGRD
+        obs_var_names:
+        - UGRD_VGRD
+        fcst_var_levels:
+        - Z10
+        obs_var_levels:
+        - Z10
+    CTC:
+      DPT2m:
+        fcst_var_names:
+        - DPT
+        obs_var_names:
+        - DPT
+        fcst_var_levels:
+        - Z2
+        obs_var_levels:
+        - Z2
+      RH2m:
+        fcst_var_names:
+        - RH
+        obs_var_names:
+        - RH
+        fcst_var_levels:
+        - Z2
+        obs_var_levels:
+        - Z2
+      VIS:
+        fcst_var_names:
+        - VIS
+        obs_var_names:
+        - VIS
+        fcst_var_levels:
+        - Z0
+        obs_var_levels:
+        - Z0
+      CEILING:
+        fcst_var_names:
+        - HGT
+        obs_var_names:
+        - CEILING
+        - HGT
+        fcst_var_levels:
+        - L0
+        - CEILING
+        obs_var_levels:
+        - L0
+      TCDC:
+        fcst_var_names:
+        - TCDC
+        obs_var_names:
+        - TCDC
+        fcst_var_levels:
+        - L0
+        - TOTAL
+        obs_var_levels:
+        - L0
+    CNT:
+      TCDC:
+        fcst_var_names:
+        - TCDC
+        obs_var_names:
+        - TCDC
+        fcst_var_levels:
+        - L0
+        - TOTAL
+        obs_var_levels:
+        - L0
+  grid2obs_firewx:
+    SL1L2:
+      TMP2m:
+        fcst_var_names:
+        - TMP
+        obs_var_names:
+        - TMP
+        fcst_var_levels:
+        - Z2
+        obs_var_levels:
+        - Z2
+      RH2m:
+        fcst_var_names:
+        - RH
+        obs_var_names:
+        - RH
+        fcst_var_levels:
+        - Z2
+        obs_var_levels:
+        - Z2
+      DPT2m:
+        fcst_var_names:
+        - DPT
+        obs_var_names:
+        - DPT
+        fcst_var_levels:
+        - Z2
+        obs_var_levels:
+        - Z2
+      TCDC:
+        fcst_var_names:
+        - TCDC
+        obs_var_names:
+        - TCDC
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - L0
+      PRMSL:
+        fcst_var_names:
+        - PRMSL
+        obs_var_names:
+        - PRMSL
+        fcst_var_levels:
+        - Z0
+        obs_var_levels:
+        - Z0
+      VISsfc:
+        fcst_var_names:
+        - VIS
+        obs_var_names:
+        - VIS
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - L0
+      HGTcldceil:
+        fcst_var_names:
+        - HGT
+        obs_var_names:
+        - CEILING
+        - HGT
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - L0
+      CAPEsfc:
+        fcst_var_names:
+        - CAPE
+        obs_var_names:
+        - CAPE
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - L100000-0
+      GUSTsfc:
+        fcst_var_names:
+        - GUST
+        obs_var_names:
+        - GUST
+        fcst_var_levels:
+        - Z0
+        obs_var_levels:
+        - Z0
+      HPBL:
+        fcst_var_names:
+        - HPBL
+        obs_var_names:
+        - PBL
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - L0
+      UGRD10m:
+        fcst_var_names:
+        - UGRD
+        obs_var_names:
+        - UGRD
+        fcst_var_levels:
+        - Z10
+        obs_var_levels:
+        - Z10
+      VGRD10m:
+        fcst_var_names:
+        - VGRD
+        obs_var_names:
+        - VGRD
+        fcst_var_levels:
+        - Z10
+        obs_var_levels:
+        - Z10
+      WIND10m:
+        fcst_var_names:
+        - WIND
+        obs_var_names:
+        - WIND
+        fcst_var_levels:
+        - Z10
+        obs_var_levels:
+        - Z10
+    VL1L2:
+      UGRD_VGRD10m:
+        fcst_var_names:
+        - UGRD_VGRD
+        obs_var_names:
+        - UGRD_VGRD
+        fcst_var_levels:
+        - Z10
+        obs_var_levels:
+        - Z10
+    CTC:
+      RH2m:
+        fcst_var_names:
+        - RH
+        obs_var_names:
+        - RH
+        fcst_var_levels:
+        - Z2
+        obs_var_levels:
+        - Z2
+      DPT2m:
+        fcst_var_names:
+        - DPT
+        obs_var_names:
+        - DPT
+        fcst_var_levels:
+        - Z2
+        obs_var_levels:
+        - Z2
+      VISsfc:
+        fcst_var_names:
+        - VIS
+        obs_var_names:
+        - VIS
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - L0
+      HGTcldceil:
+        fcst_var_names:
+        - HGT
+        obs_var_names:
+        - CEILING
+        - HGT
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - L0
+      CAPEsfc:
+        fcst_var_names:
+        - CAPE
+        obs_var_names:
+        - CAPE
+        fcst_var_levels:
+        - L0
+        obs_var_levels:
+        - L100000-0
+  grid2obs_ptype:
+    MCTC:
+      PTYPE:
+        fcst_var_names:
+        - PTYPE
+        obs_var_names:
+        - PTYPE
+        - PRWE
+        fcst_var_levels:
+        - Z0
+        obs_var_levels:
+        - Z0
+  precip_ccpa:
+    SL1L2:
+      APCP_01:
+        fcst_var_names:
+        - APCP
+        - APCP_01
+        obs_var_names:
+        - APCP
+        - APCP_01
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A01
+        - A1
+        obs_var_levels:
+        - A01
+        - A1
+      APCP_03:
+        fcst_var_names:
+        - APCP
+        - APCP_03
+        obs_var_names:
+        - APCP
+        - APCP_03
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A03
+        - A3
+        obs_var_levels:
+        - A03
+        - A3
+      APCP_06:
+        fcst_var_names:
+        - APCP
+        - APCP_06
+        obs_var_names:
+        - APCP
+        - APCP_06
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+      APCP_24:
+        fcst_var_names:
+        - APCP
+        - APCP_24
+        obs_var_names:
+        - APCP
+        - APCP_24
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A24
+        obs_var_levels:
+        - A24
+    NBRCNT:
+      APCP_01:
+        fcst_var_names:
+        - APCP
+        - APCP_01
+        obs_var_names:
+        - APCP
+        - APCP_01
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A01
+        - A1
+        obs_var_levels:
+        - A01
+        - A1
+      APCP_03:
+        fcst_var_names:
+        - APCP
+        - APCP_03
+        obs_var_names:
+        - APCP
+        - APCP_03
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A03
+        - A3
+        obs_var_levels:
+        - A03
+        - A3
+      APCP_06:
+        fcst_var_names:
+        - APCP
+        - APCP_06
+        obs_var_names:
+        - APCP
+        - APCP_06
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+      APCP_24:
+        fcst_var_names:
+        - APCP
+        - APCP_24
+        obs_var_names:
+        - APCP
+        - APCP_24
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A24
+        obs_var_levels:
+        - A24
+    CTC:
+      APCP_01:
+        fcst_var_names:
+        - APCP
+        - APCP_01
+        obs_var_names:
+        - APCP
+        - APCP_01
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A01
+        - A1
+        obs_var_levels:
+        - A01
+        - A1
+      APCP_03:
+        fcst_var_names:
+        - APCP
+        - APCP_03
+        obs_var_names:
+        - APCP
+        - APCP_03
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A03
+        - A3
+        obs_var_levels:
+        - A03
+        - A3
+      APCP_06:
+        fcst_var_names:
+        - APCP
+        - APCP_06
+        obs_var_names:
+        - APCP
+        - APCP_06
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+      APCP_24:
+        fcst_var_names:
+        - APCP
+        - APCP_24
+        obs_var_names:
+        - APCP
+        - APCP_24
+        - APCP_01_Z0
+        fcst_var_levels:
+        - A24
+        obs_var_levels:
+        - A24
+  precip_mrms:
+    SL1L2:
+      APCP_01:
+        fcst_var_names:
+        - APCP
+        - APCP_01
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - APCP
+        - APCP_01
+        - APCP_01_Z0
+        - A01
+        fcst_var_levels:
+        - A01
+        - A1
+        obs_var_levels:
+        - A01
+        - A1
+        - Z0
+      APCP_03:
+        fcst_var_names:
+        - APCP
+        - APCP_03
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - MultiSensor_QPE_03H_Pass2_Z0
+        - APCP
+        - APCP_03
+        - APCP_01_Z0
+        - A03
+        fcst_var_levels:
+        - A03
+        - A3
+        obs_var_levels:
+        - A03
+        - A3
+        - Z0
+      APCP_06:
+        fcst_var_names:
+        - APCP
+        - APCP_06
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - MultiSensor_QPE_03H_Pass2_Z0
+        - APCP
+        - APCP_06
+        - APCP_01_Z0
+        - A06
+        fcst_var_levels:
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+        - Z0
+      APCP_24:
+        fcst_var_names:
+        - APCP
+        - APCP_24
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - MultiSensor_QPE_03H_Pass2_Z0
+        - MultiSensor_QPE_24H_Pass2_Z0
+        - APCP
+        - APCP_24
+        - APCP_01_Z0
+        - A24
+        fcst_var_levels:
+        - A24
+        obs_var_levels:
+        - A24
+        - Z0
+    NBRCNT:
+      APCP_01:
+        fcst_var_names:
+        - APCP
+        - APCP_01
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - APCP
+        - APCP_01
+        - APCP_01_Z0
+        - A01
+        fcst_var_levels:
+        - A01
+        - A1
+        obs_var_levels:
+        - A01
+        - A1
+        - Z0
+      APCP_03:
+        fcst_var_names:
+        - APCP
+        - APCP_03
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - MultiSensor_QPE_03H_Pass2_Z0
+        - APCP
+        - APCP_03
+        - APCP_01_Z0
+        - A03
+        fcst_var_levels:
+        - A03
+        - A3
+        obs_var_levels:
+        - A03
+        - A3
+        - Z0
+      APCP_06:
+        fcst_var_names:
+        - APCP
+        - APCP_06
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - MultiSensor_QPE_03H_Pass2_Z0
+        - APCP
+        - APCP_06
+        - APCP_01_Z0
+        - A06
+        fcst_var_levels:
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+        - Z0
+      APCP_24:
+        fcst_var_names:
+        - APCP
+        - APCP_24
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - MultiSensor_QPE_03H_Pass2_Z0
+        - MultiSensor_QPE_24H_Pass2_Z0
+        - APCP
+        - APCP_24
+        - APCP_01_Z0
+        - A24
+        fcst_var_levels:
+        - A24
+        obs_var_levels:
+        - A24
+        - Z0
+    CTC:
+      APCP_01:
+        fcst_var_names:
+        - APCP
+        - APCP_01
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - APCP
+        - APCP_01
+        - APCP_01_Z0
+        - A01
+        fcst_var_levels:
+        - A01
+        - A1
+        obs_var_levels:
+        - A01
+        - A1
+        - Z0
+      APCP_03:
+        fcst_var_names:
+        - APCP
+        - APCP_03
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - MultiSensor_QPE_03H_Pass2_Z0
+        - APCP
+        - APCP_03
+        - APCP_01_Z0
+        - A03
+        fcst_var_levels:
+        - A03
+        - A3
+        obs_var_levels:
+        - A03
+        - A3
+        - Z0
+      APCP_06:
+        fcst_var_names:
+        - APCP
+        - APCP_06
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - MultiSensor_QPE_03H_Pass2_Z0
+        - APCP
+        - APCP_06
+        - APCP_01_Z0
+        - A06
+        fcst_var_levels:
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+        - Z0
+      APCP_24:
+        fcst_var_names:
+        - APCP
+        - APCP_24
+        obs_var_names:
+        - MultiSensor_QPE_01H_Pass2_Z0
+        - MultiSensor_QPE_03H_Pass2_Z0
+        - MultiSensor_QPE_24H_Pass2_Z0
+        - APCP
+        - APCP_24
+        - APCP_01_Z0
+        - A24
+        fcst_var_levels:
+        - A24
+        obs_var_levels:
+        - A24
+        - Z0
+  snowfall_nohrsc:
+    NBRCNT:
+      WEASD_06:
+        fcst_var_names:
+        - WEASD
+        - WEASD_06
+        - WEASD_A06
+        obs_var_names:
+        - ASNOW
+        - ASNOW_06
+        fcst_var_levels:
+        - Z0
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+      WEASD_24:
+        fcst_var_names:
+        - WEASD
+        - WEASD_24
+        - WEASD_A24
+        obs_var_names:
+        - ASNOW
+        - ASNOW_24
+        fcst_var_levels:
+        - Z0
+        - A24
+        obs_var_levels:
+        - A24
+      SNOD_06:
+        fcst_var_names:
+        - SNOD
+        - SNOD_06
+        - SNOD_A06
+        obs_var_names:
+        - ASNOW
+        - ASNOW_06
+        fcst_var_levels:
+        - Z0
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+      SNOD_24:
+        fcst_var_names:
+        - SNOD
+        - SNOD_24
+        - SNOD_A24
+        obs_var_names:
+        - ASNOW
+        - ASNOW_24
+        fcst_var_levels:
+        - Z0
+        - A24
+        obs_var_levels:
+        - A24
+      ASNOW_06:
+        fcst_var_names:
+        - ASNOW
+        - ASNOW_06
+        - ASNOW_A06
+        obs_var_names:
+        - ASNOW
+        - ASNOW_06
+        fcst_var_levels:
+        - Z0
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+      ASNOW_24:
+        fcst_var_names:
+        - ASNOW
+        - ASNOW_24
+        - ASNOW_A24
+        obs_var_names:
+        - ASNOW
+        - ASNOW_24
+        fcst_var_levels:
+        - Z0
+        - A24
+        obs_var_levels:
+        - A24
+    CTC:
+      WEASD_06:
+        fcst_var_names:
+        - WEASD
+        - WEASD_06
+        - WEASD_A06
+        obs_var_names:
+        - ASNOW
+        - ASNOW_06
+        fcst_var_levels:
+        - Z0
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+      WEASD_24:
+        fcst_var_names:
+        - WEASD
+        - WEASD_24
+        - WEASD_A24
+        obs_var_names:
+        - ASNOW
+        - ASNOW_24
+        fcst_var_levels:
+        - Z0
+        - A24
+        obs_var_levels:
+        - A24
+      SNOD_06:
+        fcst_var_names:
+        - SNOD
+        - SNOD_06
+        - SNOD_A06
+        obs_var_names:
+        - ASNOW
+        - ASNOW_06
+        fcst_var_levels:
+        - Z0
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+      SNOD_24:
+        fcst_var_names:
+        - SNOD
+        - SNOD_24
+        - SNOD_A24
+        obs_var_names:
+        - ASNOW
+        - ASNOW_24
+        fcst_var_levels:
+        - Z0
+        - A24
+        obs_var_levels:
+        - A24
+      ASNOW_06:
+        fcst_var_names:
+        - ASNOW
+        - ASNOW_06
+        - ASNOW_A06
+        obs_var_names:
+        - ASNOW
+        - ASNOW_06
+        fcst_var_levels:
+        - Z0
+        - A06
+        - A6
+        obs_var_levels:
+        - A06
+        - A6
+      ASNOW_24:
+        fcst_var_names:
+        - ASNOW
+        - ASNOW_24
+        - ASNOW_A24
+        obs_var_names:
+        - ASNOW
+        - ASNOW_24
+        fcst_var_levels:
+        - Z0
+        - A24
+        obs_var_levels:
+        - A24

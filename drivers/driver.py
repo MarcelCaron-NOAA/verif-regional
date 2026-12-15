@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Minimal, intentionally narrow verif-regional experiment driver.
-
-First supported case: RRFS CONUS 2-m temperature / METAR / one FHR.
-Does not call EVS dev/ or jobs/. Requires PyYAML (`import yaml`).
+"""Regional forecast verification driver: plan, stage and submit MET/METplus
+verification using EVS scientific configurations. For independent plotting,
+run driver.py plot --help.
 """
 from __future__ import annotations
 
@@ -784,7 +783,11 @@ def write_job(s: dict, manifest_path: Path):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == 'plot':
+        from scripts.plots.run import main as plot_main
+        return plot_main(argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__, epilog="For independent plotting: driver.py plot --help")
     parser.add_argument(
         'command',
         choices=['plan', 'stage', 'write-job', 'submit', 'list-variables']

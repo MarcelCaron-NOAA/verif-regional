@@ -1,0 +1,24 @@
+dataset_defaults:
+  source: evs
+  template: '{model}.{valid?fmt=%Y%m%d}/evs.stats.{model}.atmos.{family}.v{valid?fmt=%Y%m%d}.stat'
+dates:
+  by: valid
+selection: {}
+processing:
+  aggregation: evs
+  metric_backend: native
+  equalization:
+    enabled: true
+  confidence_intervals:
+    enabled: false
+    level: 0.95
+    repetitions: 5000
+    min_samples: 30
+    seed: 0
+appearance:
+  dpi: 100
+  show_sample_sizes: true
+  missing_x: gap
+  unit_conversion: true
+  grid: true
+  axis: {}

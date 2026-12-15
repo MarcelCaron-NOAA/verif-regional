@@ -6,7 +6,7 @@ scheduler: pbs
 account: RRFS-DEV
 queue: dev
 memory: 100gb
-walltime: '01:00:00'
+walltime: '02:00:00'
 
 environment:
   setup_script: wcoss2_env.sh
