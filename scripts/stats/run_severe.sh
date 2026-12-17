@@ -11,6 +11,7 @@ if [[ -n "${VR_ENV_SETUP:-}" ]]; then
     source "$VR_ENV_SETUP"
 fi
 set -u
+python3 "$(dirname "$0")/prepare_observations.py" "$manifest"
 python3 - "$manifest" "$run_dir/severe_manifest.env" <<'PY'
 import json
 import shlex
@@ -63,6 +64,10 @@ else
 fi
 require_file "$EVSINfcst/$MODEL_INPUT_TEMPLATE"
 echo "Prepared SSPF: $EVSINfcst/$MODEL_INPUT_TEMPLATE"
+if [[ -z "$VR_PRODUCTS" ]]; then
+    echo 'SUCCESS: forecast SSPF prepared without observations'
+    exit 0
+fi
 # The upstream helper takes the 12Z valid date for severe verification.
 export STEP=stats ADD_CONUS_REGIONS=False ADD_CONUS_SUBREGIONS=False
 export fhrs="$fhr_end"

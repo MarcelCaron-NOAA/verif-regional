@@ -30,11 +30,13 @@ if str(REPO) not in sys.path:
 
 from ush.stats.evs_catalog import discover, check_field
 from ush.model_profiles import get_product_key, get_staging_template, get_var_set_num, validate_member
+from ush.stats.evs_catalog import check_gridded_fields
+from ush.stats.observation_prep import apply_defaults, resolve_task
 from ush.stats.precip_tasks import precip_request, build_precip_task, show_precip_plan, stage_precip_task
 from ush.stats.snowfall_tasks import snowfall_request, build_snowfall_task, show_snowfall_plan, stage_snowfall_task
 from ush.stats.radar_tasks import radar_request, build_radar_task, show_radar_plan, stage_radar_task
 from ush.stats.severe_tasks import severe_request, build_severe_task, show_severe_plan, stage_severe_task
-from ush.task_planner import requested_hours, requested_cases
+from ush.task_planner import check_forecast_paths, requested_hours, requested_cases
 from ush.task_state import ensure_safe_run, record_submission
 
 MODEL_TEMPLATE = (
@@ -877,6 +879,7 @@ def main(argv=None):
                 config_path.parent,
             )
             machine = read_yaml(machine_path)
+            apply_defaults(cfg, machine.get("paths", {}))
 
             experiment_env = cfg.get("environment") or {}
             machine_env = machine.get("environment") or {}
@@ -935,20 +938,26 @@ def main(argv=None):
                     "observation_mapping": False,
                 })
 
+                resolve_task(task, cfg.get("observations", {}))
                 prepared.append(task)
 
+            check_forecast_paths(prepared)
             processed = 0
             failed = False
 
+            inventories = {}
             for task in prepared:
                 print(f"\n{'=' * 50}")
                 print(
                     f"Init {task['init_date']} "
                     f"{task['cycle']}Z / "
-                    f"F{task['fhr']:03d} / {task['obs_type'].upper()}"
+                    f"F{task['fhr']:03d} / "
+                    f"{'SSPF' if task.get('severe_products') == [] else task['obs_type'].upper()}"
                 )
                 print(f"{'=' * 50}")
 
+                if args.check_fields:
+                    task["field_issues"] = check_gridded_fields(task, inventories)
                 problems = show_plan(task)
                 if problems:
                     failed = True
@@ -1040,6 +1049,7 @@ def main(argv=None):
                 (init_date, cycle, hour, obs_type, s)
             )
 
+        check_forecast_paths(row[-1] for row in prepared)
         for init_date, cycle, hour, obs_type, s in prepared:
 
             print(f"\n{'=' * 50}")

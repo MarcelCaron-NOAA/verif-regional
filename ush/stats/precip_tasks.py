@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 import subprocess
 
-from ush.model_profiles import get_staging_template, validate_member
+from ush.model_profiles import regional_template, validate_member
 
 # EVS-supported precipitation combinations implemented by this runner.
 ACCUMULATIONS = (1, 3, 24)
@@ -23,8 +23,9 @@ SUPPORTED = {
 }
 
 SUPPORTED.update({
-    (profile, "ak", "mrms", accumulation, statistic)
-    for profile in ("hrrr", "rrfsmem")
+    (profile, nest, "mrms", accumulation, statistic)
+    for profile in PROFILES
+    for nest in (("ak",) if profile == "hrrr" else ("ak", "hi", "pr"))
     for accumulation in ACCUMULATIONS
     for statistic in STATISTICS
 })
@@ -171,16 +172,18 @@ def resolve_buckets(root, valid, accumulation, source, relative):
     return bucket, files
 
 
-def mrms_relative(valid, accumulation, layout="evs"):
-    """Alaska MRMS Pass2 input, either EVS-staged GRIB or original gzip."""
+def mrms_relative(valid, accumulation, layout="evs", domain="ak"):
+    """Regional MRMS Pass2 input, either EVS-staged GRIB or original gzip."""
     if layout == "evs":
         return (
             f"atmos.{valid:%Y%m%d}/mrms/"
-            f"mrms.t{valid:%H}z.{accumulation:02d}h.ak.gb2"
+            f"mrms.t{valid:%H}z.{accumulation:02d}h.{domain}.gb2"
         )
     if layout == "raw":
+        directory = {"ak": "alaska", "hi": "hawaii", "pr": "carib"}[domain]
+        prefix = "" if domain == "ak" else "MRMS_"
         return (
-            "alaska/MultiSensorQPE/"
+            f"{directory}/MultiSensorQPE/{prefix}"
             f"MultiSensor_QPE_{accumulation:02d}H_Pass2_00.00_"
             f"{valid:%Y%m%d-%H}0000.grib2.gz"
         )
@@ -188,14 +191,8 @@ def mrms_relative(valid, accumulation, layout="evs"):
 
 
 def precip_staging_template(profile, domain):
-    template = get_staging_template(profile)
-    if domain == "conus":
-        return template
-    if domain == "ak" and profile == "hrrr":
-        return template.replace("/conus/", "/alaska/").replace(".grib2", ".ak.grib2")
-    if domain == "ak" and profile == "rrfsmem":
-        return template.replace(".conus.grib2", ".ak.grib2")
-    raise ValueError(f"Unsupported precipitation template: {profile}/{domain}")
+    return regional_template(profile, domain)
+
 
 
 def build_precip_task(
@@ -309,18 +306,30 @@ def build_precip_task(
             obs_root, valid, accumulation, source=source_mode,
         )
     else:
-        layout = observations.get("mrms_layout", "evs")
-        obs_acc, obs_files = resolve_buckets(
-            obs_root, valid, accumulation, source_mode,
-            lambda end, bucket: mrms_relative(end, bucket, layout),
-        )
+        layout = observations.get("mrms_layout", "auto")
+        if layout not in ("auto", "evs", "raw"):
+            raise ValueError("mrms_layout must be auto, evs or raw")
+        if not observations.get("use_evs_prep", True):
+            if layout == "evs":
+                raise ValueError("mrms_layout: evs conflicts with use_evs_prep: false")
+            layout = "raw"
+        for mode in (("evs", "raw") if layout == "auto" else (layout,)):
+            base = obs_root
+            if mode == "raw" and observations.get("raw_mrms_root"):
+                base = expanded_path(observations["raw_mrms_root"])
+            obs_acc, obs_files = resolve_buckets(
+                base, valid, accumulation, source_mode,
+                lambda end, bucket: mrms_relative(end, bucket, mode, domain),
+            )
+            if all(nonempty_file(path) for path, _ in obs_files):
+                break
 
     obs_inputs = []
     for source, obs_valid in obs_files:
         if obs_type == "ccpa":
             relative = f"atmos.{obs_valid:%Y%m%d}/ccpa/{source.name}"
         else:
-            relative = mrms_relative(obs_valid, obs_acc)
+            relative = mrms_relative(obs_valid, obs_acc, domain=domain)
             if source.name.endswith(".gz"):
                 relative += ".gz"
         obs_inputs.append({"source": str(source), "relative": relative})
@@ -375,8 +384,12 @@ def show_precip_plan(task):
     )
     print(f"Valid:   {task['vdate']} {task['vhour']}Z")
 
-    problems = []
+    problems = list(task.get("field_issues", []))
 
+    if task["model"] == "rrfs" and task["domain"] != "conus":
+        config = Path(task["evs_root"]) / task["required_evs_files"][0]
+        if config.is_file() and ".${NEST}.grib2" not in config.read_text():
+            problems.append("Update EVS to 9b92ab3 for regional RRFS precip templates")
     print("Forecast inputs:")
     for item in task["forecast_inputs"]:
         path = Path(item["source"])
@@ -385,6 +398,9 @@ def show_precip_plan(task):
             problems.append(f"Forecast missing/empty: {path}")
 
     obs_type = task["obs_type"]
+    if obs_type == "mrms":
+        raw = task["mrms_inputs"][0]["source"].endswith(".gz")
+        print("MRMS precipitation:", "raw Pass2" if raw else "prepared")
     print(f"{obs_type.upper()} inputs ({task['obs_acc']:02d}-hour buckets):")
     for item in task[f"{obs_type}_inputs"]:
         path = Path(item["source"])
@@ -395,6 +411,8 @@ def show_precip_plan(task):
     print(f"Output:  {task['run_dir']}")
     grid = {
         "conus": {"categorical": "G212", "neighborhood": "G240"},
+        "hi": {"categorical": "G196", "neighborhood": "G196"},
+        "pr": {"categorical": "G194", "neighborhood": "G194"},
         "ak": {"categorical": "G216", "neighborhood": "G091"},
     }[task["domain"]][task["statistic"]]
 
@@ -459,10 +477,20 @@ def stage_precip_task(task):
         )
 
     for item in task[f"{obs_type}_inputs"]:
+        if item.get("missing"):
+            raise FileNotFoundError(item["missing"])
+        relative = item["relative"]
+        if item.get("prepare"):
+            relative = "raw/" + Path(item["source"]).name
         link_input(
             item["source"],
-            obs_root / item["relative"],
+            obs_root / relative,
         )
+
+    for issue in task.get("outlooks", []):
+        dest = Path(task["spcotlk_root"]) / issue["relative"]
+        for source in issue["masks"] or ([issue["archive"]] if "archive" in issue else []):
+            link_input(source, dest / Path(source).name)
 
     manifest = {
         key: value
@@ -492,9 +520,6 @@ def stage_precip_task(task):
     target = run / "manifest.json"
     target.write_text(json.dumps(manifest, indent=2) + "\n")
 
-    print(
-        f"Staged {len(task['forecast_inputs']) + len(task[f'{obs_type}_inputs'])} "
-        f"input symlinks and wrote: {target}"
-    )
+    print(f"Staged {len(task['forecast_inputs'])} forecast inputs and wrote: {target}")
     return target
 

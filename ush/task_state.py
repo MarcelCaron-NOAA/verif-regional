@@ -34,6 +34,7 @@ IDENTITY_FIELDS = (
     "ccpa_inputs",
     "mrms_inputs",
     "spcotlk_root",
+    "outlooks",
     "spc_inputs",
     "severe_products",
     "severe_source",

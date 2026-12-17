@@ -11,6 +11,7 @@ if [[ -n "${VR_ENV_SETUP:-}" ]]; then
     source "$VR_ENV_SETUP"
 fi
 set -u
+python3 "$(dirname "$0")/prepare_observations.py" "$manifest"
 python3 - "$manifest" "$run_dir/radar_manifest.env" <<'PY'
 import json
 import shlex

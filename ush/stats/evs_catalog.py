@@ -133,3 +133,32 @@ def check_field(source, entry):
 
     return "present" if proc.stdout.strip() else f"MISSING: {pattern}"
 
+
+
+def check_gridded_fields(task, cache):
+    """Optional GRIB name check only. MET remains responsible for levels/times."""
+    family = task['verification_case']
+    if family == 'snowfall' or task.get('severe_source') == 'prepared':
+        print('Field inventory deferred to MET (derived snowfall or prepared SSPF).')
+        return []
+    tool = shutil.which('wgrib2')
+    if not tool:
+        print('Field inventory skipped: wgrib2 unavailable.')
+        return []
+    fields = {'precip': ['APCP'], 'severe': ['MXUPHL']}.get(family, task['variables'])
+    problems = []
+    for item in task['forecast_inputs']:
+        source = item['source']
+        if not Path(source).is_file():
+            continue
+        if source not in cache:
+            result = subprocess.run([tool, source, '-s'], text=True, capture_output=True)
+            if result.returncode:
+                problems.append(f'Cannot inventory {source}: {result.stderr[:160]}')
+                continue
+            cache[source] = {row.split(':')[3] for row in result.stdout.splitlines()
+                             if row.count(':') >= 4}
+        missing = sorted(set(fields) - cache[source])
+        if missing:
+            problems.append(f"{source}: missing GRIB field(s) {', '.join(missing)}")
+    return problems
