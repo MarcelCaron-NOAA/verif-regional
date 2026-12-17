@@ -143,5 +143,9 @@ class PrecipTaskTest(unittest.TestCase):
             self.assertEqual(task['mrms_inputs'][0]['relative'],
                              'atmos.20261127/mrms/mrms.t12z.03h.ak.gb2.gz')
             cfg['model'] = {'id': 'rrfs', 'verification_profile': 'rrfs'}
-            with self.assertRaisesRegex(ValueError, 'Unsupported precipitation'):
-                build_precip_task(cfg, '20261126', 12, 24, root, 3, 'categorical')
+            for nest in ('ak', 'hi', 'pr'):
+                cfg['experiment']['domain'] = nest
+                task = build_precip_task(cfg, '20261126', 12, 24, root, 3, 'categorical')
+                resolution = '3km' if nest == 'ak' else '2p5km'
+                self.assertIn(f'.{resolution}.f024.{nest}.grib2', task['forecast_inputs'][-1]['relative'])
+                self.assertTrue(task['mrms_inputs'][0]['relative'].endswith(f'.{nest}.gb2.gz'))

@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from ush.model_profiles import get_staging_template, validate_member
+from ush.stats.observation_prep import show_outlooks
 from ush.stats.precip_tasks import expanded_path, nonempty_file, stage_precip_task
 
 PREP_DIR = 'parm/metplus_config/prep/cam/severe'
@@ -19,6 +20,8 @@ def severe_request(cfg):
     if not isinstance(verification, dict) or set(verification) != {'severe'}:
         raise ValueError('Select only verification.severe')
     severe = verification['severe']
+    if isinstance(severe, dict) and set(severe) == {'prepare_only'} and severe['prepare_only'] is True:
+        return [((),)]
     if not isinstance(severe, dict) or set(severe) != {'spc'}:
         raise ValueError('Expected verification.severe.spc')
     options = severe['spc']
@@ -75,6 +78,8 @@ def build_severe_task(cfg, init_date, cycle, fhr, evs_root, products):
     inputs = cfg['input']
     root = expanded_path(inputs['root'])
     source_mode = inputs.get('severe_source', 'raw')
+    if not products and source_mode != 'raw':
+        raise ValueError('severe.prepare_only requires raw forecasts')
     if source_mode not in ('raw', 'prepared'):
         raise ValueError('input.severe_source must be raw or prepared')
     templates = inputs.get('templates', {})
@@ -96,9 +101,9 @@ def build_severe_task(cfg, init_date, cycle, fhr, evs_root, products):
         relative = sspf_relative(init, valid, fhr, profile, member)
         forecasts.append(dict(lead=fhr, source=str(root / relative), relative=relative))
     obs = cfg.get('observations', {})
-    if 'spc_root' not in obs:
+    if products and 'spc_root' not in obs:
         raise ValueError('Set observations.spc_root to the EVS-prepared SPC input root')
-    obs_root = expanded_path(obs['spc_root'])
+    obs_root = expanded_path(obs['spc_root']) if products else None
     observations = []
     for product in products:
         relative = f'atmos.{begin:%Y%m%d}/spc_lsr/spc.{product}.{begin:%Y%m%d%H}_{valid:%Y%m%d%H}.G211.nc'
@@ -106,6 +111,8 @@ def build_severe_task(cfg, init_date, cycle, fhr, evs_root, products):
     prep_config = f'{PREP_DIR}/GenEnsProd_fcst{"CAM" if profile == "hrrr" else "RRFS"}_MXUPHL_SurrogateSevere.conf'
     required = ['parm/metplus_config/machine.conf', MASK_HELPER,
                 'scripts/stats/cam/exevs_stats_cam_severe.sh']
+    if not products:
+        required = required[:1]
     if source_mode == 'raw':
         upstream = f'scripts/prep/cam/exevs_prep_{profile}_severe.sh'
         required.extend([upstream, prep_config])
@@ -113,6 +120,8 @@ def build_severe_task(cfg, init_date, cycle, fhr, evs_root, products):
             required.append('ush/cam/evs_rrfs_severe_prep.sh')
     required.extend(f'{STATS_DIR}/GridStat_fcstSSPF_obs{p.upper()}.conf' for p in products)
     case = f"{experiment['name']}_{init:%Y%m%d%H}_f{fhr:03d}_severe_spc_conus"
+    if not products:
+        case += '_prep'
     return dict(verification_case='severe', experiment=experiment['name'], model=profile,
                 forecast_id=model_id, member=member, domain='conus',
                 init_date=init.strftime('%Y%m%d'), cycle=init.strftime('%H'), fhr=fhr,
@@ -122,7 +131,7 @@ def build_severe_task(cfg, init_date, cycle, fhr, evs_root, products):
                 forecast_inputs=forecasts, spc_inputs=observations,
                 accum_begin=begin.strftime('%Y%m%d%H'), accum_end=valid.strftime('%Y%m%d%H'),
                 severe_met_template=severe_met_template(profile, member), severe_prep_config=prep_config,
-                spcotlk_root=str(expanded_path(obs.get('spcotlk_root', obs_root))),
+                spcotlk_root=str(expanded_path(obs.get('spcotlk_root', obs_root))) if products else '',
                 run_dir=str(expanded_path(cfg['output']['root']) / case),
                 evs_root=str(expanded_path(evs_root)), required_evs_files=required)
 
@@ -130,22 +139,27 @@ def build_severe_task(cfg, init_date, cycle, fhr, evs_root, products):
 def show_severe_plan(task):
     print(f"Case:    {task['experiment']}")
     print(f"Model:   {task['forecast_id']} (EVS profile: {task['model']})")
-    print(f"Verify:  CONUS SSPF vs {', '.join(task['severe_products']).upper()} (G211)")
+    if not task['severe_products']:
+        print("Prepare forecast SSPF only (no verification)")
+    else:
+        print(f"Verify:  CONUS SSPF vs {', '.join(task['severe_products']).upper()} (G211)")
     print(f"Window:  {task['accum_begin']} to {task['accum_end']} UTC")
     print(f"Forecast source: {task['severe_source']}")
-    problems = []
+    problems = list(task.get("field_issues", []))
+    seen = set()
     for label, items in [('Forecast', task['forecast_inputs']), ('Prepared SPC', task['spc_inputs'])]:
         for item in items:
             path = Path(item['source'])
-            print(f'  {label}: {path}')
+            if path in seen:
+                continue
+            seen.add(path)
+            source_label = 'Raw (prepare in job)' if item.get('prepare') else label
+            print(f'  {source_label}: {path}')
             if not nonempty_file(path):
-                problems.append(f'{label} missing/empty: {path}')
-    root = Path(task['spcotlk_root'])
-    print(f'SPC outlook root (EVS selects available masks): {root}')
-    if not root.is_dir():
-        problems.append(f'Missing SPC outlook root: {root}')
+                problems.append(f'{source_label} missing/empty: {path}')
+    show_outlooks(task)
     mask = Path(task.get('fix_root', '')) / 'masks/Bukovsky_G211_CONUS.nc'
-    if not nonempty_file(mask):
+    if task['severe_products'] and not nonempty_file(mask):
         problems.append(f'Missing EVS fixed mask: {mask}')
     for relative in task['required_evs_files']:
         if not (Path(task['evs_root']) / relative).is_file():

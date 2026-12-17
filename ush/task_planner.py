@@ -105,12 +105,35 @@ def requested_cases(cfg):
             "Cycles must be distinct integers from 0 to 23"
         )
 
-    hours = requested_hours(cfg)
+    if "forecast_hours_by_cycle" in expt:
+        if any(k in expt for k in ("forecast_hour", "forecast_hours")):
+            raise ValueError("Choose forecast_hours_by_cycle or a common forecast hour selection")
+        schedule = expt["forecast_hours_by_cycle"]
+        if not isinstance(schedule, dict) or any(type(k) is not int for k in schedule) or set(schedule) != set(cycles):
+            raise ValueError("forecast_hours_by_cycle must map each selected integer cycle to a list")
+        by_cycle = {c: requested_hours({"experiment": {"forecast_hours": schedule[c]}})
+                    for c in cycles}
+    else:
+        hours = requested_hours(cfg)
+        by_cycle = dict.fromkeys(cycles, hours)
 
     return [
         (date.strftime("%Y%m%d"), cycle, hour)
         for date in sorted(dates)
         for cycle in sorted(cycles)
-        for hour in hours
+        for hour in by_cycle[cycle]
     ]
 
+
+
+def check_forecast_paths(tasks):
+    """A staged forecast may serve many plots/metrics, but only one init and lead."""
+    seen = {}
+    for task in tasks:
+        inputs = task['forecast_inputs']
+        for item in (inputs.values() if isinstance(inputs, dict) else inputs):
+            key = (task['init_date'], task['cycle'], item.get('lead', task['fhr']))
+            source = item['source']
+            if seen.setdefault(source, key) != key:
+                raise ValueError(f'Forecast {source} maps to both {seen[source]} and {key}. '
+                                 'Check input.template date, cycle and fhr fields.')

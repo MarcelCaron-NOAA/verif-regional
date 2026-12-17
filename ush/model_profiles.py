@@ -114,3 +114,18 @@ def validate_member(profile, member):
         )
     return member
 
+
+
+def regional_template(profile, domain, pressure=False):
+    """Map a forecast product to its canonical EVS staging path."""
+    template = (get_staging_template(profile, 'raob', 0) if pressure
+                else get_staging_template(profile))
+    if domain == 'conus':
+        return template
+    if domain == 'ak' and profile == 'hrrr':
+        return template.replace('/conus/', '/alaska/').replace('.grib2', '.ak.grib2')
+    if profile in ('rrfs', 'rrfsmem') and domain in ('ak', 'hi', 'pr'):
+        if domain != 'ak':
+            template = template.replace('.3km.', '.2p5km.')
+        return template.replace('.conus.grib2', f'.{domain}.grib2')
+    raise ValueError(f'Unsupported forecast product: {profile}/{domain}')

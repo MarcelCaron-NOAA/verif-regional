@@ -1,9 +1,10 @@
-"""Plan EVS deterministic CAM radar verification using prepared MRMS data."""
+"""Plan EVS deterministic CAM radar verification using MRMS data."""
 import datetime as dt
 import re
 from pathlib import Path
 
-from ush.model_profiles import get_staging_template, validate_member
+from ush.model_profiles import regional_template, validate_member
+from ush.stats.observation_prep import show_outlooks
 from ush.stats.precip_tasks import expanded_path, nonempty_file, stage_precip_task
 
 # Domain/product mapping from EVS evs_cam_stats_radar.sh and its parent.
@@ -33,15 +34,7 @@ def radar_request(cfg):
 
 
 def radar_forecast_template(profile, domain):
-    if profile == 'hrrr':
-        template = get_staging_template(profile, 'raob', 0)
-        if domain == 'ak':
-            template = template.replace('/conus/', '/alaska/').replace('.grib2', '.ak.grib2')
-    else:
-        template = get_staging_template(profile)
-        if domain == 'ak':
-            template = template.replace('.conus.grib2', '.ak.grib2')
-    return template
+    return regional_template(profile, domain, pressure=profile == 'hrrr')
 
 
 def radar_obs_relative(valid, domain, variable):
@@ -114,18 +107,18 @@ def show_radar_plan(task):
     print(f"Verify:  {task['domain'].upper()} MRMS {', '.join(task['variables'])} (EVS neighborhood)")
     print(f"Valid:   {task['vdate']} {task['vhour']}Z")
     print(f'Grid:    {grid}')
-    problems = []
+    problems = list(task.get("field_issues", []))
     for label, inputs in [('Forecast', task['forecast_inputs']), ('Prepared MRMS', task['mrms_inputs'])]:
         for item in inputs:
+            if 'missing' in item:
+                problems.append(item['missing'])
+                continue
             path = Path(item['source'])
-            print(f'  {label}: {path}')
+            source_label = 'Raw (prepare in job)' if item.get('prepare') else label
+            print(f'  {source_label}: {path}')
             if not nonempty_file(path):
-                problems.append(f'{label} missing/empty: {path}')
-    if task['spcotlk_root'] is not None:
-        root = Path(task['spcotlk_root'])
-        print(f'SPC outlook masks (EVS selects available masks): {root}')
-        if not root.is_dir():
-            problems.append(f'Missing SPC outlook root: {root}')
+                problems.append(f'{source_label} missing/empty: {path}')
+    show_outlooks(task)
     fix = Path(task.get('fix_root', ''))
     masks = ([f'Bukovsky_{grid}_{region}.nc' for region in
               ('CONUS', 'CONUS_East', 'CONUS_West', 'CONUS_Central', 'CONUS_South')]

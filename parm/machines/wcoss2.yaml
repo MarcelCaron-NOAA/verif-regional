@@ -15,3 +15,6 @@ environment:
 paths:
   obsproc_root: /lfs/h1/ops/prod/com/obsproc
 
+  evs_prep_root: /lfs/h1/ops/prod/com/evs/v2.0/prep/cam
+  raw_mrms_root: /lfs/h1/ops/prod/dcom/ldmdata/obs/upperair/mrms
+  raw_spc_root: /lfs/h1/ops/prod/dcom
