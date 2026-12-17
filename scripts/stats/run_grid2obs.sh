@@ -2,6 +2,8 @@
 # Single-case proof-of-concept runner. Owns orchestration; all scientific
 # processing configurations/variable definitions come from the EVS source.
 set -eo pipefail
+# PrepBUFR and its extracted subsets may be restricted.
+umask 077
 
 if [[ $# -ne 1 || ! -f "$1" ]]; then
     echo 'Usage: run_rrfs_metar_tmp2m.sh /absolute/path/manifest.json' >&2
@@ -201,7 +203,26 @@ else
 fi
 
 echo "Step 1: EVS $subset PrepBUFR preprocessing"
-python3 "$USHevs/cam/cam_stats_grid2obs_preprocess_prepbufr.py"
+pb2nc_extra=()
+if [[ "$VR_OBS_TYPE" == metar && "$(basename "$VR_OBS")" == nam.t*z.prepbufr.tm* ]]; then
+    # The current EVS entry point expects RRFS files. Reuse its subset
+    # helper with the historical NAM filename and leave BUFR dates intact.
+    prep_name="$(basename "$VR_OBS")"
+    python3 - "$VR_OBS" "$DATA/grid2obs/data/${VR_MODEL}/tmp" "$obs_dir" <<'NAM_PY'
+import sys
+from pathlib import Path
+from cam_util import preprocess_prepbufr
+src = Path(sys.argv[1])
+preprocess_prepbufr(str(src.parent), src.name, sys.argv[2], sys.argv[3], ['ADPSFC'])
+NAM_PY
+    # Keep EVS's observation window, output naming and scientific settings.
+    # Single input file for the single requested valid time.
+    nam_conf="$DATA/PB2NC_nam.conf"
+    printf '[filename_templates]\nPB2NC_INPUT_TEMPLATE = %s\n[config]\nPB2NC_OFFSETS = 0\n' "$prep_name" > "$nam_conf"
+    pb2nc_extra=(-c "$nam_conf")
+else
+    python3 "$USHevs/cam/cam_stats_grid2obs_preprocess_prepbufr.py"
+fi
 
 prepbufr="$obs_dir/$prep_name"
 [[ -s "$prepbufr" ]] || {
@@ -211,7 +232,7 @@ prepbufr="$obs_dir/$prep_name"
 
 echo "Step 2: EVS PB2NC for $VERIF_TYPE"
 run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
-    -c "$MET_PLUS_CONF/$pb2nc_conf"
+    -c "$MET_PLUS_CONF/$pb2nc_conf" "${pb2nc_extra[@]}"
 
 obs_nc="$met_obs_dir/pb2nc/$obs_nc_name"
 [[ -s "$obs_nc" ]] || {

@@ -18,3 +18,18 @@ paths:
   evs_prep_root: /lfs/h1/ops/prod/com/evs/v2.0/prep/cam
   raw_mrms_root: /lfs/h1/ops/prod/dcom/ldmdata/obs/upperair/mrms
   raw_spc_root: /lfs/h1/ops/prod/dcom
+  ccpa_root: /lfs/h1/ops/prod/com/ccpa/v4.2
+  nohrsc_root: /lfs/h1/ops/prod/dcom
+  runhistory_root: /NCEPPROD/hpssprod/runhistory
+  runhistory_2year_root: /NCEPPROD/hpssprod/runhistory/2year
+  runhistory_5year_root: /NCEPPROD/5year/hpssprod/runhistory
+  forecast_roots:
+    rrfs: /lfs/h1/ops/prod/com/rrfs/v1.0
+    rrfsmem: /lfs/h1/ops/prod/com/rrfs/v1.0
+    hrrr: /lfs/h1/ops/prod/com/hrrr/v4.1
+    rap: /lfs/h1/ops/prod/com/rap/v5.1
+
+transfer:
+  queue: dev_transfer
+  walltime: '01:00:00'
+  logs: /lfs/h2/emc/stmp/${USER}/logs
