@@ -31,6 +31,9 @@ if str(REPO) not in sys.path:
 from ush.stats.evs_catalog import discover, check_field
 from ush.model_profiles import get_product_key, get_staging_template, get_var_set_num, validate_member
 from ush.stats.evs_catalog import check_gridded_fields
+from ush.stats.history import cache_defaults, cache_root, metar_path, requirements
+from ush.stats.hpss import fetch
+from ush.stats.forecast_history import forecast_defaults, forecast_requirements, native_requirements
 from ush.stats.observation_prep import apply_defaults, resolve_task
 from ush.stats.precip_tasks import precip_request, build_precip_task, show_precip_plan, stage_precip_task
 from ush.stats.snowfall_tasks import snowfall_request, build_snowfall_task, show_snowfall_plan, stage_snowfall_task
@@ -216,8 +219,9 @@ def resolve_obs_root(
     valid: dt.datetime,
     auto_root: str | None = None,
     obs_type="metar",
+    relative=None,
 ):
-    rel = obs_relative_path(valid, obs_type)
+    rel = relative or obs_relative_path(valid, obs_type)
     if value.strip().lower() != 'auto':
         base = expand(value)
         return base, base / rel, []
@@ -233,7 +237,7 @@ def resolve_obs_root(
         candidates.append(base_root / env_ver / rel)
     candidates.extend(Path(p) for p in glob.glob(str(base_root / 'v*' / rel)))
     # Resolve unique available paths without silently choosing an arbitrary version.
-    found = sorted({p for p in candidates if p.is_file()})
+    found = sorted({p for p in candidates if p.is_file() and p.stat().st_size})
     if len(found) == 1:
         return (
             found[0].parents[len(Path(rel).parts) - 1], 
@@ -350,6 +354,10 @@ def spec(config_path: Path, evs_option: str | None = None,
     if not re.fullmatch(r'[a-zA-Z0-9_-]+', e['name']):
         raise ValueError('experiment.name must contain only letters, numbers, hyphen, underscore')
     
+    machine_cfg = expand(cfg['machine']['profile'], config_path.parent)
+    machine = read_yaml(machine_cfg)
+    forecast_defaults(cfg, machine)
+
     # Resolve each required EVS product independently.
     inp = cfg["input"]
     templates = inp.get("templates", {})
@@ -408,15 +416,17 @@ def spec(config_path: Path, evs_option: str | None = None,
     source = primary["source"]
     evs_relative = primary["evs_relative"]
 
-    machine_cfg = expand(
-        cfg['machine']['profile'], config_path.parent
-    )
-    machine = read_yaml(machine_cfg)
+    obs_cfg = cfg.get('observations', {})
+    obs_source_relative = (metar_path(valid, obs_cfg.get('metar_source', 'auto' if cache_root(cfg) else 'rrfs'))
+                           if obs_type == 'metar' else obs_relative_path(valid, obs_type))
+    obs_value = obs_cfg.get('root', 'auto')
+    if obs_value == 'auto' and not machine.get('paths', {}).get('obsproc_root') and cache_root(cfg):
+        obs_value = str(cache_root(cfg) / 'obsproc')
     obs_root, obs_file, obs_warnings = resolve_obs_root(
-        cfg['observations'].get('root', 'auto'), 
+        obs_value,
         valid,
         (machine.get('paths') or {}).get('obsproc_root'),
-        obs_type=obs_types[0],
+        obs_type=obs_types[0], relative=obs_source_relative,
     )
     output_root = expand(cfg['output']['root'])
     
@@ -507,7 +517,8 @@ def spec(config_path: Path, evs_option: str | None = None,
         source=str(source), evs_relative=str(evs_relative),
         obs_root=str(obs_root) if obs_root else None,
         obs_file=str(obs_file) if obs_file else None,
-        obs_relative=obs_relative_path(valid, obs_types[0]), 
+        obs_source_relative=obs_source_relative,
+        obs_relative=obs_source_relative,
         observation_mapping=observation_mapping,
         obs_warnings=obs_warnings, evs_root=str(evs_root), missing_evs=missing_evs,
         required_evs_files=required_evs_files, run_dir=str(run_dir),
@@ -520,14 +531,13 @@ def spec(config_path: Path, evs_option: str | None = None,
 def issues(s: dict) -> list[str]:
     errors = []
     for product in s["forecast_inputs"].values():
-        if not Path(product["source"]).is_file():
+        path = Path(product["source"])
+        if not path.is_file() or not path.stat().st_size:
             errors.append(
-                f"{product['product']} forecast missing: "
+                f"{product['product']} forecast missing/empty: "
                 f"{product['source']}"
             )
-    if not Path(s['source']).is_file():
-        errors.append(f"Forecast missing: {s['source']}")
-    if not s['obs_file'] or not Path(s['obs_file']).is_file():
+    if not s['obs_file'] or not Path(s['obs_file']).is_file() or not Path(s['obs_file']).stat().st_size:
         errors.extend(s['obs_warnings'] or ['Obsproc file missing: '+str(s['obs_file'])])
     if s['missing_evs']:
         errors.append(f"EVS files missing under {s['evs_root']}: {', '.join(s['missing_evs'])}")
@@ -792,7 +802,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, epilog="For independent plotting: driver.py plot --help")
     parser.add_argument(
         'command',
-        choices=['plan', 'stage', 'write-job', 'submit', 'list-variables']
+        choices=['plan', 'stage', 'write-job', 'submit', 'list-variables', 'fetch']
     )
     parser.add_argument('config', type=Path, nargs='?')
     parser.add_argument('--model', default='rrfs')
@@ -808,7 +818,12 @@ def main(argv=None):
         default=12,
         help="Maximum PBS jobs to submit in one invocation default: 12)",
     )
+    transfer = parser.add_mutually_exclusive_group()
+    transfer.add_argument('--pbs', action='store_true', help='fetch: submit one archive transfer job')
+    transfer.add_argument('--execute', action='store_true', help='fetch: run on a transfer node')
     args = parser.parse_args(argv)
+    if args.command != 'fetch' and (args.pbs or args.execute):
+        parser.error('--pbs and --execute apply only to fetch')
     try:
         if args.command == 'list-variables':
             evs_root = expand(
@@ -846,26 +861,34 @@ def main(argv=None):
         config_path = args.config.resolve()
         
         cfg = read_yaml(config_path)
-        
+        needs = []
+        # The absence of verification plus explicit native products is an
+        # archive-only request, not a statistical verification workflow.
+        if 'verification' not in cfg and 'products' in cfg.get('input', {}):
+            if args.command != 'fetch':
+                raise ValueError('Native forecast-only requests use fetch, not statistics commands')
+            machine = read_yaml(expand(cfg['machine']['profile'], config_path.parent))
+            return fetch(args, cfg, machine, native_requirements(cfg, machine))
+
         if any(family in cfg.get("verification", {}) for family in ("precip", "snowfall", "radar", "severe")):
             if "severe" in cfg["verification"]:
                 requests = severe_request(cfg)
-                build_task, show_plan, stage_task = (
+                build_task, show_gridded_plan, stage_task = (
                     build_severe_task, show_severe_plan, stage_severe_task
                 )
             elif "radar" in cfg["verification"]:
                 requests = radar_request(cfg)
-                build_task, show_plan, stage_task = (
+                build_task, show_gridded_plan, stage_task = (
                     build_radar_task, show_radar_plan, stage_radar_task
                 )
             elif "snowfall" in cfg["verification"]:
                 requests = snowfall_request(cfg)
-                build_task, show_plan, stage_task = (
+                build_task, show_gridded_plan, stage_task = (
                     build_snowfall_task, show_snowfall_plan, stage_snowfall_task
                 )
             else:
                 requests = precip_request(cfg)
-                build_task, show_plan, stage_task = (
+                build_task, show_gridded_plan, stage_task = (
                     build_precip_task, show_precip_plan, stage_precip_task
                 )
             evs_root = expand(
@@ -879,7 +902,8 @@ def main(argv=None):
                 config_path.parent,
             )
             machine = read_yaml(machine_path)
-            apply_defaults(cfg, machine.get("paths", {}))
+            forecast_defaults(cfg, machine)
+            apply_defaults(cfg, cache_defaults(cfg, machine.get("paths", {})))
 
             experiment_env = cfg.get("environment") or {}
             machine_env = machine.get("environment") or {}
@@ -939,9 +963,15 @@ def main(argv=None):
                 })
 
                 resolve_task(task, cfg.get("observations", {}))
+                needs.extend(requirements(task, cfg))
+                needs.extend(forecast_requirements(task, cfg))
                 prepared.append(task)
 
             check_forecast_paths(prepared)
+            if args.command == "fetch":
+                return fetch(args, cfg, machine, needs)
+            if args.command == 'plan' and needs:
+                print('Archive inputs may be needed. Use fetch CONFIG.yaml for an offline preview.')
             processed = 0
             failed = False
 
@@ -958,7 +988,7 @@ def main(argv=None):
 
                 if args.check_fields:
                     task["field_issues"] = check_gridded_fields(task, inventories)
-                problems = show_plan(task)
+                problems = show_gridded_plan(task)
                 if problems:
                     failed = True
                     if args.command == "plan":
@@ -1045,11 +1075,17 @@ def main(argv=None):
                 cycle_override=cycle,
                 obs_type_override=obs_type,
             )
+            needs.extend(requirements(s, cfg))
+            needs.extend(forecast_requirements(s, cfg))
             prepared.append(
                 (init_date, cycle, hour, obs_type, s)
             )
 
         check_forecast_paths(row[-1] for row in prepared)
+        if args.command == 'fetch':
+            return fetch(args, cfg, prepared[0][-1]['machine'], needs)
+        if args.command == 'plan' and needs:
+            print('Archive inputs may be needed. Use fetch CONFIG.yaml for an offline preview.')
         for init_date, cycle, hour, obs_type, s in prepared:
 
             print(f"\n{'=' * 50}")
@@ -1072,6 +1108,7 @@ def main(argv=None):
                 not Path(s['source']).is_file()
                 or not s['obs_file']
                 or not Path(s['obs_file']).is_file()
+                or not Path(s['obs_file']).stat().st_size
             )
 
             if len(cases) > 1 and missing_input:
@@ -1127,7 +1164,7 @@ def main(argv=None):
                 KeyError,
                 RuntimeError,
                 OSError,
-                subprocess.CalledProcessError,
+                subprocess.SubprocessError,
             ) as exc:
                 print(
                     f"ERROR F{hour:03d}: {exc}",
@@ -1156,7 +1193,7 @@ def main(argv=None):
         KeyError,
         RuntimeError,
         OSError,
-        subprocess.CalledProcessError,
+        subprocess.SubprocessError,
     ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / 'drivers' / 'driver.py'
 spec = importlib.util.spec_from_file_location('driver', MODULE_PATH)
@@ -12,6 +13,16 @@ spec.loader.exec_module(driver)
 
 
 class DriverTest(unittest.TestCase):
+    def test_grid2obs_plan_calls_global_show_plan(self):
+        cfg = dict(experiment=dict(init_date='20240506', cycle=0, forecast_hour=9))
+        task = dict(init_date='20240506', cycle='00', fhr=9, forecast_inputs={})
+        with patch.object(driver, 'read_yaml', return_value=cfg), \
+                patch.object(driver, 'grid2obs_requests', return_value=[('metar', ['TMP2m'])]), \
+                patch.object(driver, 'spec', return_value=task), \
+                patch.object(driver, 'show_plan', return_value=[]) as plan:
+            self.assertEqual(driver.main(['plan', 'test.yaml']), 0)
+            plan.assert_called_once_with(task, check_field=False)
+
     def test_date_math(self):
         initial, valid, lead = driver.time_case(dict(
             model='rrfs', domain='conus', verification='grid2obs_metar_tmp2m',
