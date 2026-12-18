@@ -165,35 +165,67 @@ def read_stat(files, dataset_id, model, directory, line_types=SUPPORTED, desc=No
     """
     chunks = []
     scanned = kept = 0
-    kinds = tuple(predicate.rules) if predicate is not None and hasattr(predicate,'rules') else tuple(line_types)
+    kinds = frozenset(predicate.rules) if predicate is not None and hasattr(predicate,'rules') else frozenset(line_types)
+    wanted_vars = getattr(predicate, 'forecast_vars', None)
+    directory = str(directory)
+    model_lower = model.lower()
+    # Bind once per MET version, including mixed-version archives. Positions
+    # come from the installed MET table, not a hard-coded header layout.
+    layouts_by_version = {}
+    share_string = lru_cache(maxsize=16384)(lambda value: value)
+    inventory_fields = ('LINE_TYPE','FCST_VAR','OBS_VAR','FCST_LEV','OBS_LEV','FCST_UNITS','OBS_UNITS',
+                        'OBTYPE','VX_MASK','INTERP_MTHD','INTERP_PNTS','FCST_THRESH','OBS_THRESH','COV_THRESH')
+    version = None
+    limit = 0
     for number,file in enumerate(files,1):
         rows = defaultdict(list)
+        source = str(file)
         with Path(file).open() as stream:
             for lineno, line in enumerate(stream, 1):
                 scanned += 1
-                # Cheap, conservative text gate (exact header checks below).
-                # Most grid2obs lines are unrelated to a particular request.
-                if not any(k in line for k in kinds):
-                    continue
-                first = line.split(maxsplit=1)
-                if not first or first[0] == 'VERSION' or first[0].startswith('#'):
-                    continue
                 try:
-                    prefix, layouts = schemas(str(directory), first[0])
-                    # Keep the payload unsplit until the inexpensive filters pass.
-                    header = line.split(maxsplit=len(prefix))
-                    kind = header[len(prefix)-1]
-                    if kind not in line_types or header[prefix.index('MODEL')].lower() != model.lower():
+                    # For a known schema, split only through FCST_VAR first.
+                    # Almost all operational rows can be rejected there. An
+                    # unknown version, comments and headings take the slow path.
+                    head = line.split(None, limit + 1) if version is not None else []
+                    if not head or head[0] != version or len(head) <= limit + 1:
+                        if not any(k in line for k in kinds):
+                            continue
+                        first = line.split(None, 1)
+                        if not first or first[0] == 'VERSION' or first[0].startswith('#'):
+                            continue
+                        version = first[0]
+                        if version not in layouts_by_version:
+                            prefix, layouts = schemas(directory, version)
+                            layouts_by_version[version] = (prefix, layouts, prefix.index('MODEL'),
+                                prefix.index('DESC'), prefix.index('FCST_VAR'),
+                                tuple(prefix.index(c) if c in prefix else None for c in inventory_fields))
+                        prefix, layouts, model_pos, desc_pos, var_pos, inv_pos = layouts_by_version[version]
+                        limit = max(model_pos, desc_pos if desc is not None else 0,
+                                    var_pos if wanted_vars is not None else 0)
+                        head = line.split(None, limit + 1)
+                        if len(head) <= limit:
+                            raise ValueError('Incomplete STAT header')
+                    if head[model_pos].lower() != model_lower:
                         continue
-                    if desc is not None and header[prefix.index('DESC')] != desc:
+                    if desc is not None and head[desc_pos] != desc:
+                        continue
+                    if wanted_vars is not None and head[var_pos].upper() not in wanted_vars:
+                        continue
+                    # Reuse the first split. Only split the remaining header,
+                    # leaving a potentially large MCTC/PCT payload untouched.
+                    header = head[:limit+1] + (head[limit+1].split(None,len(prefix)-limit-1)
+                                               if len(head)>limit+1 else [])
+                    if len(header) < len(prefix) and not any(k in line for k in kinds):
+                        continue
+                    kind = header[len(prefix)-1]
+                    if kind not in kinds or kind not in line_types:
                         continue
                     if predicate is not None and not predicate(prefix,header,kind):
                         continue
                     kept += 1
                     if inventory is not None:
-                        fields=('LINE_TYPE','FCST_VAR','OBS_VAR','FCST_LEV','OBS_LEV','FCST_UNITS','OBS_UNITS',
-                                'OBTYPE','VX_MASK','INTERP_MTHD','INTERP_PNTS','FCST_THRESH','OBS_THRESH','COV_THRESH')
-                        key=tuple(header[prefix.index(c)] if c in prefix else 'NA' for c in fields)
+                        key=tuple(header[i] if i is not None else 'NA' for i in inv_pos)
                         inventory[key] += 1
                         continue
                     tokens = header[:len(prefix)] + (header[-1].split() if len(header)>len(prefix) else [])
@@ -201,11 +233,13 @@ def read_stat(files, dataset_id, model, directory, line_types=SUPPORTED, desc=No
                     if len(cols) != len(tokens):
                         raise ValueError(f'{kind}: expected {len(cols)} columns, got {len(tokens)}')
                     row = dict(zip(cols, tokens))
+                    for name in prefix:
+                        row[name] = share_string(row[name])
                     for name in cols[len(prefix):]:
                         row[name] = float(row[name]) if row[name] != 'NA' else float('nan')
                     row.setdefault('FCST_UNITS','NA')
                     row.setdefault('OBS_UNITS','NA')
-                    row.update(DATASET_ID=dataset_id, SOURCE_FILE=str(file), INIT_SHIFT_HOURS=shift)
+                    row.update(DATASET_ID=dataset_id, SOURCE_FILE=source, INIT_SHIFT_HOURS=shift)
                     rows[kind].append(row)
                 except (ValueError, IndexError, KeyError) as exc:
                     raise ValueError(f'{file}:{lineno}: {exc}') from exc
@@ -220,10 +254,10 @@ def read_stat(files, dataset_id, model, directory, line_types=SUPPORTED, desc=No
     return pd.concat(chunks, ignore_index=True)
 
 
-def load_family(cfg, family, directory):
+def load_family(cfg, family, directory, specs=None):
     from .plot_specs import requests
     from .pruning import HeaderFilter
-    specs=[s for s in requests(cfg) if s['family']==family]
+    specs=[s for s in (requests(cfg) if specs is None else specs) if s['family']==family]
     data, provenance = [], {}
     for ident, d in cfg['datasets'].items():
         files = discover(cfg, ident, family)

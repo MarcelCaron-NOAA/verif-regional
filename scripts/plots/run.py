@@ -8,6 +8,7 @@ import re
 import sys
 import shlex
 import subprocess
+from time import perf_counter
 import yaml
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -152,12 +153,17 @@ def run(cfg, action, all_files=False, available=False):
     from ush.plots.formatting.filenames import plot_filename, fingerprint
     entries=[]; provenance={}; used=set()
     # Reuse ingested rows within each family; avoid caching unrelated families.
+    specs = list(requests(cfg))
     for family in families:
-        raw,provenance[family]=load_family(cfg,family,directory)
-        print(f'Preparing {family}: {len(raw):,} retained records',flush=True)
-        data=prepare(raw)
+        started=perf_counter()
+        raw,provenance[family]=load_family(cfg,family,directory,specs=specs)
+        loaded=perf_counter()
+        print(f'Preparing {family}: {len(raw):,} retained records (input scan {loaded-started:.1f}s)',flush=True)
+        data=prepare(raw,copy=False)
         del raw
-        for spec in requests(cfg):
+        prepared=perf_counter()
+        rendering=0.
+        for spec in specs:
             if spec['family']!=family: continue
             for result,meta in prepare_figures(data,cfg,spec):
                 name=plot_filename(cfg,spec,meta,used)
@@ -167,7 +173,12 @@ def run(cfg, action, all_files=False, available=False):
                 entries.append({'name':name,'spec':spec,'meta':meta,'fingerprint':fingerprint(spec,meta)})
                 if action=='run':
                     from ush.plots.renderers import render
+                    render_start=perf_counter()
                     render(result,cfg,spec,meta,out/'figures'/f'{name}.png')
+                    rendering+=perf_counter()-render_start
+        print(f'  {family} timings: scan {loaded-started:.1f}s; normalize {prepared-loaded:.1f}s; '
+              f'aggregate/write {perf_counter()-prepared-rendering:.1f}s; render {rendering:.1f}s',flush=True)
+        del data
     save_json(out/'manifest.json',{'schema_dir':str(directory),'inputs':provenance,'entries':entries,'aggregation_complete':True})
     print(f'SUCCESS: {len(entries)} plot-ready datasets'+(' and figures' if action=='run' else '')+f' in {out}')
 

@@ -41,6 +41,7 @@ from ush.stats.radar_tasks import radar_request, build_radar_task, show_radar_pl
 from ush.stats.severe_tasks import severe_request, build_severe_task, show_severe_plan, stage_severe_task
 from ush.task_planner import check_forecast_paths, requested_hours, requested_cases
 from ush.task_state import ensure_safe_run, record_submission
+from scripts.stats.prepared_cache import prepared_root
 
 MODEL_TEMPLATE = (
     'rrfs.{init_date}/{cycle}/rrfs.t{cycle}z.2dfld.3km.f{fhr:03d}.conus.grib2'
@@ -251,8 +252,14 @@ def resolve_obs_root(
 
 def spec(config_path: Path, evs_option: str | None = None, 
          fhr_override: int | None = None, init_date_override: str | None = None,
-         cycle_override: int | None = None, obs_type_override=None):
-    cfg = read_yaml(config_path)
+         cycle_override: int | None = None, obs_type_override=None, context=None):
+    # Resolve the request/machine/catalog once per command, not once per
+    # cycle, lead and observation. Never persist this cache across invocations.
+    if context is None:
+        context = {}
+    if 'cfg' not in context:
+        context['cfg'] = read_yaml(config_path)
+    cfg = context['cfg']
     
     
     requests = grid2obs_requests(cfg)
@@ -354,9 +361,12 @@ def spec(config_path: Path, evs_option: str | None = None,
     if not re.fullmatch(r'[a-zA-Z0-9_-]+', e['name']):
         raise ValueError('experiment.name must contain only letters, numbers, hyphen, underscore')
     
-    machine_cfg = expand(cfg['machine']['profile'], config_path.parent)
-    machine = read_yaml(machine_cfg)
-    forecast_defaults(cfg, machine)
+    if 'machine' not in context:
+        machine_cfg = expand(cfg['machine']['profile'], config_path.parent)
+        machine = read_yaml(machine_cfg)
+        forecast_defaults(cfg, machine)
+        context.update(machine=machine, machine_cfg=machine_cfg)
+    machine_cfg, machine = context['machine_cfg'], context['machine']
 
     # Resolve each required EVS product independently.
     inp = cfg["input"]
@@ -468,11 +478,16 @@ def spec(config_path: Path, evs_option: str | None = None,
             "PointStat_fcstCAM_obsRAOB_VAR2.conf",
         ])
 
-    missing_evs = [
-        x for x in required_evs_files
-        if not (evs_root / x).is_file()
-    ]
-    catalog = discover(evs_root, e['model'], obs_types[0])
+    files_cache = context.setdefault('files', {})
+    files_key = (evs_root, tuple(required_evs_files))
+    if files_key not in files_cache:
+        files_cache[files_key] = [x for x in required_evs_files if not (evs_root / x).is_file()]
+    missing_evs = files_cache[files_key]
+    catalogs = context.setdefault('catalogs', {})
+    catalog_key = (evs_root, e['model'], obs_types[0])
+    if catalog_key not in catalogs:
+        catalogs[catalog_key] = discover(*catalog_key)
+    catalog = catalogs[catalog_key]
 
     unknown = [v for v in variables if v not in catalog]
     if unknown:
@@ -525,6 +540,7 @@ def spec(config_path: Path, evs_option: str | None = None,
         env_setup=str(expand(env_setup, env_setup_base)) if env_setup else '',
         fix_root=str(expand(fix_root, fix_root_base)) if fix_root else '',
         machine=machine, machine_config=str(machine_cfg),
+        prepared_cache=prepared_root(cfg),
     )
 
 
@@ -558,8 +574,8 @@ def issues(s: dict) -> list[str]:
     return errors
 
 
-def field_check(source: str, variable: str, s: dict):
-    return check_field(source, s['variable_info'][variable])
+def field_check(source: str, variable: str, s: dict, inventory=None):
+    return check_field(source, s['variable_info'][variable], inventory)
 
 
 def variable_source(s, variable):
@@ -581,6 +597,8 @@ def show_plan(s: dict, check_field: bool = False):
     print(f"Init:     {s['init_date']} {s['cycle']}Z  F{s['fhr']:03d}")
     print(f"Valid:    {s['vdate']} {s['vhour']}Z")
     print(f"Obs:      {s['obs_file'] or '(unresolved)'}")
+    if s.get("prepared_cache"):
+        print(f"Prepared observations: reuse from {s['prepared_cache']}")
     for set_num in sorted(s["forecast_inputs"], key=int):
         product = s["forecast_inputs"][set_num]
         label = product["product"]
@@ -601,6 +619,7 @@ def show_plan(s: dict, check_field: bool = False):
         "> EVS PB2NC > EVS PointStat"
     )
     problems = issues(s)
+    inventory = {}
 
     for variable in s['variables']:
         info = s['variable_info'][variable]
@@ -608,7 +627,7 @@ def show_plan(s: dict, check_field: bool = False):
         print(f"{variable}: {info['status']}")
 
         if check_field:
-            result = field_check(variable_source(s, variable), variable, s)
+            result = field_check(variable_source(s, variable), variable, s, inventory)
             print(f"  GRIB2: {result}")
 
             if result.startswith(('MISSING:', 'FAILED:')):
@@ -640,9 +659,10 @@ def stage(s: dict):
     if problems:
         raise RuntimeError('Cannot stage until required inputs exist:\n  - '+'\n  - '.join(problems))
     
-    # Check every requested forecast field.
+    # Check every requested forecast field using one inventory per source.
+    inventory = {}
     for variable in s['variables']:
-        field_status = field_check(variable_source(s, variable), variable, s)
+        field_status = field_check(variable_source(s, variable), variable, s, inventory)
 
         if field_status.startswith(('MISSING:', 'FAILED:')):
             raise RuntimeError(
@@ -904,6 +924,7 @@ def main(argv=None):
             machine = read_yaml(machine_path)
             forecast_defaults(cfg, machine)
             apply_defaults(cfg, cache_defaults(cfg, machine.get("paths", {})))
+            prepared_cache = prepared_root(cfg)
 
             experiment_env = cfg.get("environment") or {}
             machine_env = machine.get("environment") or {}
@@ -960,6 +981,7 @@ def main(argv=None):
                     ),
                     "variables": task.get("variables", ["APCP"]),
                     "observation_mapping": False,
+                    "prepared_cache": prepared_cache,
                 })
 
                 resolve_task(task, cfg.get("observations", {}))
@@ -988,6 +1010,8 @@ def main(argv=None):
 
                 if args.check_fields:
                     task["field_issues"] = check_gridded_fields(task, inventories)
+                if task.get("prepared_cache") and task["verification_case"] in ("precip","radar","severe"):
+                    print(f"Prepared observations: reuse from {task['prepared_cache']}")
                 problems = show_gridded_plan(task)
                 if problems:
                     failed = True
@@ -1066,6 +1090,7 @@ def main(argv=None):
         # after the METAR jobs have already been submitted.
         prepared = []
 
+        context = {'cfg': cfg}
         for init_date, cycle, hour, obs_type in cases:
             s = spec(
                 config_path,
@@ -1074,6 +1099,7 @@ def main(argv=None):
                 init_date_override=init_date,
                 cycle_override=cycle,
                 obs_type_override=obs_type,
+                context=context,
             )
             needs.extend(requirements(s, cfg))
             needs.extend(forecast_requirements(s, cfg))

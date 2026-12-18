@@ -2,6 +2,7 @@
 # Single-case proof-of-concept runner. Owns orchestration; all scientific
 # processing configurations/variable definitions come from the EVS source.
 set -eo pipefail
+export TIMEFORMAT='METplus elapsed %3R s (user %3U, system %3S)'
 # PrepBUFR and its extracted subsets may be restricted.
 umask 077
 
@@ -9,7 +10,8 @@ if [[ $# -ne 1 || ! -f "$1" ]]; then
     echo 'Usage: run_rrfs_metar_tmp2m.sh /absolute/path/manifest.json' >&2
     exit 2
 fi
-manifest="$1"
+manifest="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+runner_dir="$(cd "$(dirname "$0")" && pwd)"
 if [[ -n "${VR_ENV_SETUP:-}" ]]; then
     [[ -f "$VR_ENV_SETUP" ]] || { echo "Missing site setup script: $VR_ENV_SETUP" >&2; exit 2; }
     # shellcheck disable=SC1090
@@ -202,39 +204,39 @@ else
     pb2nc_conf="PB2NC_obsMETAR.conf"
 fi
 
-echo "Step 1: EVS $subset PrepBUFR preprocessing"
-pb2nc_extra=()
-if [[ "$VR_OBS_TYPE" == metar && "$(basename "$VR_OBS")" == nam.t*z.prepbufr.tm* ]]; then
-    # The current EVS entry point expects RRFS files. Reuse its subset
-    # helper with the historical NAM filename and leave BUFR dates intact.
-    prep_name="$(basename "$VR_OBS")"
-    python3 - "$VR_OBS" "$DATA/grid2obs/data/${VR_MODEL}/tmp" "$obs_dir" <<'NAM_PY'
+# The selected observation is already staged. Use EVS's exact subset
+# helper rather than searching for both METAR and RAOB inputs again.
+prepare_grid2obs_obs() {
+    echo "Step 1: EVS $subset PrepBUFR preprocessing"
+    pb2nc_extra=()
+    if [[ "$VR_OBS_TYPE" == metar && "$(basename "$VR_OBS")" == nam.t*z.prepbufr.tm* ]]; then
+        prep_name="$(basename "$VR_OBS")"
+        nam_conf="$DATA/PB2NC_nam.conf"
+        printf '[filename_templates]\nPB2NC_INPUT_TEMPLATE = %s\n[config]\nPB2NC_OFFSETS = 0\n' "$prep_name" > "$nam_conf"
+        pb2nc_extra=(-c "$nam_conf")
+    fi
+    python3 - "$VR_OBS" "$DATA/grid2obs/data/${VR_MODEL}/tmp" "$obs_dir" "$subset" <<'OBS_PY'
 import sys
+import tempfile
 from pathlib import Path
 from cam_util import preprocess_prepbufr
 src = Path(sys.argv[1])
-preprocess_prepbufr(str(src.parent), src.name, sys.argv[2], sys.argv[3], ['ADPSFC'])
-NAM_PY
-    # Keep EVS's observation window, output naming and scientific settings.
-    # Single input file for the single requested valid time.
-    nam_conf="$DATA/PB2NC_nam.conf"
-    printf '[filename_templates]\nPB2NC_INPUT_TEMPLATE = %s\n[config]\nPB2NC_OFFSETS = 0\n' "$prep_name" > "$nam_conf"
-    pb2nc_extra=(-c "$nam_conf")
-else
-    python3 "$USHevs/cam/cam_stats_grid2obs_preprocess_prepbufr.py"
-fi
-
-prepbufr="$obs_dir/$prep_name"
-[[ -s "$prepbufr" ]] || {
-    echo "ERROR: Preprocessed $subset file missing: $prepbufr" >&2
-    exit 6
+# The external tool splits all message types. Keep these disposable files
+# only until the requested subset is extracted successfully.
+with tempfile.TemporaryDirectory(dir=sys.argv[2],prefix='subsets-') as work:
+    preprocess_prepbufr(str(src.parent), src.name, work, sys.argv[3], [sys.argv[4]])
+OBS_PY
+    prepbufr="$obs_dir/$prep_name"
+    [[ -s "$prepbufr" ]] || { echo "ERROR: Preprocessed $subset file missing: $prepbufr" >&2; exit 6; }
+    echo "Step 2: EVS PB2NC for $VERIF_TYPE"
+    time run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
+        -c "$MET_PLUS_CONF/$pb2nc_conf" "${pb2nc_extra[@]}"
 }
-
-echo "Step 2: EVS PB2NC for $VERIF_TYPE"
-run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
-    -c "$MET_PLUS_CONF/$pb2nc_conf" "${pb2nc_extra[@]}"
-
+export subset prep_name obs_dir pb2nc_conf
+export -f prepare_grid2obs_obs
 obs_nc="$met_obs_dir/pb2nc/$obs_nc_name"
+python3 "$runner_dir/prepared_cache.py" "$manifest" pb2nc "$obs_nc" \
+    bash -euo pipefail -c prepare_grid2obs_obs
 [[ -s "$obs_nc" ]] || {
     echo "ERROR: PB2NC output missing: $obs_nc" >&2
     exit 7
@@ -395,7 +397,7 @@ PY
         # This layout is expected by EVS's merged-ptype script.
         export MET_PLUS_OUT="$DATA/grid2obs/METplus_output/workdirs/generate/$job_name"
 
-        run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
+        time run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
             -c "$MET_PLUS_CONF/RegridDataPlane_fcstCAM_PTYPE.conf"
 
         regrid_file="$MET_PLUS_OUT/$VERIF_TYPE/regrid_data_plane/${MODELNAME}.${VDATE}/regrid_data_plane_${MODELNAME}_t${VHOUR}z_${VERIF_TYPE}_${NEST}_${job_name}_fhr${FHR}.nc"
@@ -437,7 +439,7 @@ PY
 
         mkdir -p "$CEILING_AGL_DIR"
 
-        run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
+        time run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
             -c "$MET_PLUS_CONF/PCPCombine_fcstCAM_CEILING.conf"
 
         derived="$CEILING_AGL_DIR/$CEILING_AGL_FILENAME"
@@ -460,21 +462,21 @@ PY
             point_conf="PointStat_fcstCAM_obsRAOB.conf"
         fi
 
-        run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
+        time run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
             -c "$MET_PLUS_CONF/$point_conf"
 
     elif [[ "$VAR_NAME" == "CEILING" ]]; then
-        run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
+        time run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
             -c "$MET_PLUS_CONF/$point_conf" \
             -c "$MET_PLUS_CONF/PointStat_fcstCAM_obsMETAR_CEILING.conf"
     elif [[ "$VAR_NAME" == "PTYPE" ]]; then
-        run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
+        time run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
             -c "$MET_PLUS_CONF/PointStat_fcstCAM_obsMETAR_PTYPE.conf"
     elif [[ -n "${FCST_VAR2_NAME:-}" ]]; then
-        run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
+        time run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
             -c "$MET_PLUS_CONF/PointStat_fcstCAM_obsMETAR_VAR2.conf"
     else
-        run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
+        time run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
             -c "$MET_PLUS_CONF/$point_conf"
     fi
 

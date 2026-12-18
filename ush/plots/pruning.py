@@ -39,6 +39,26 @@ class HeaderFilter:
                              for rule in variable_rules(cfg,spec,spec['variable'],kind)]
                 thresholds = {} if inspect or kind=='MCTC' else {col:choices(spec[key]) for key,col in [('thresholds','FCST_THRESH'),('obs_thresholds','OBS_THRESH')] if spec.get(key) is not None}
                 self.rules.setdefault(kind,[]).append((dates['by'],start,end,numeric,fields,obs,variables,thresholds,spec['family']))
+        # A union of all allowed raw forecast-variable names is a safe,
+        # inexpensive first rejection. A rule without FCST_VAR disables it.
+        # Include alias source spellings, not only their canonical targets.
+        self.forecast_vars = set()
+        for rules in self.rules.values():
+            for rule in rules:
+                for variable in rule[6]:
+                    if 'FCST_VAR' not in variable:
+                        self.forecast_vars = None
+                        break
+                    self.forecast_vars.update(variable['FCST_VAR'])
+                if self.forecast_vars is None:
+                    break
+            if self.forecast_vars is None:
+                break
+        if self.forecast_vars is not None:
+            self.forecast_vars.update(str(raw).upper()
+                                      for raw, canonical in self.aliases.get('FCST_VAR', {}).items()
+                                      if normalized('FCST_VAR', canonical) in self.forecast_vars)
+            self.forecast_vars = frozenset(self.forecast_vars)
         self._time = lru_cache(maxsize=32768)(self._time)
         self._static = lru_cache(maxsize=8192)(self._static)
         self._positions = {}

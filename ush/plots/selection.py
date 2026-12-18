@@ -1,19 +1,27 @@
 """Small, composable selectors. Distinct physical/statistical definitions stay distinct."""
 import re
+from functools import lru_cache
 import numpy as np
 import pandas as pd
 from .configuration import choices, integer_choices
 
 
 def lead_hours(value):
-    value = str(value).zfill(6)
+    return _lead_hours(str(value))
+
+
+@lru_cache(maxsize=4096)
+def _lead_hours(value):
+    value = value.zfill(6)
     if not value.isdigit():
         raise ValueError(f'Invalid MET forecast lead: {value}')
     return int(value[:-4]) + int(value[-4:-2])/60 + int(value[-2:])/3600
 
 
-def prepare(data):
-    df = data.copy()
+def prepare(data, copy=True):
+    # The runner transfers ownership of its newly ingested frame. Other
+    # callers keep the original nonmutating default.
+    df = data.copy() if copy else data
     # A06 and A6 are the same duration, unlike different level types.
     for col in ('FCST_LEV','OBS_LEV'):
         df[col]=df[col].str.replace(r'^A0+(?=\d)', 'A',regex=True)
@@ -59,19 +67,27 @@ def filter_dates(df, dates):
     return df[df[col].ge(start) & df[col].lt(end)]
 
 
+def value_mask(df, column, values, numeric=False):
+    vals = integer_choices(values) if numeric else choices(values)
+    if numeric:
+        return df[column].isin(vals).to_numpy()
+    if column in ('FCST_LEV','OBS_LEV'):
+        vals=[re.sub(r'^A0+(?=\d)','A',str(v).upper()) for v in vals]
+    return df[column].astype(str).str.upper().isin([str(v).upper() for v in vals]).to_numpy()
+
+
 def filter_values(df, column, values, numeric=False):
     if values is None:
         return df
-    vals = integer_choices(values) if numeric else choices(values)
-    if numeric:
-        return df[df[column].isin(vals)]
-    if column in ('FCST_LEV','OBS_LEV'):
-        vals=[re.sub(r'^A0+(?=\d)','A',str(v).upper()) for v in vals]
-    return df[df[column].astype(str).str.upper().isin([str(v).upper() for v in vals])]
+    return df.loc[value_mask(df,column,values,numeric)]
 
 
 def parse_threshold(value):
-    text = str(value).strip()
+    return _parse_threshold(str(value).strip())
+
+
+@lru_cache(maxsize=8192)
+def _parse_threshold(text):
     text = re.sub(r'^(ge|gt|le|lt|eq|ne)', lambda m: {'ge': '>=','gt': '>','le': '<=','lt': '<','eq': '==','ne': '!='}[m[0]], text, flags=re.I) if re.match(r'^(ge|gt|le|lt|eq|ne)', text) else text
     m = re.fullmatch(r'(>=|<=|==|!=|>|<|=)?\s*(-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+)', text)
     return (m[1] or '', float(m[2])) if m else (None, np.nan)
@@ -92,7 +108,8 @@ def filter_thresholds(df, column, values):
     if values is None:
         return df
     wanted = choices(values)
-    return df[df[column].map(lambda x: threshold_match(x, wanted))]
+    allowed = [v for v in df[column].unique() if threshold_match(v, wanted)]
+    return df[df[column].isin(allowed)]
 
 
 VARIABLE_COLUMNS = [('FCST_VAR','fcst_var_names'),('OBS_VAR','obs_var_names'),
@@ -127,10 +144,12 @@ def variable_rules(cfg, spec, variable, kind):
 def filter_variable(df, cfg, spec, variable, kind):
     matches = []
     for rule in variable_rules(cfg,spec,variable,kind):
-        subset = df
+        mask = np.ones(len(df), dtype=bool)
         for col,values in rule.items():
-            subset = filter_values(subset,col,values)
-        matches.append(subset)
+            mask &= value_mask(df,col,values)
+        matches.append(df.loc[mask])
+    if len(matches)==1 and matches[0].index.is_unique:
+        return matches[0]
     return pd.concat(matches).loc[lambda x: ~x.index.duplicated()]
 
 
@@ -152,10 +171,15 @@ def select(df, cfg, spec, variable, kind):
     observation = str(spec.get('observation','')).lower()
     if observation in ('ccpa','mrms','nohrsc','lsr','ppf'):
         df = df[df.OBTYPE.map(lambda v: observation_matches(v, observation, spec['family'], kind))]
+    mask = np.ones(len(df), dtype=bool)
     for key, column in FIELD_FILTERS.items():
-        df = filter_values(df, column, spec.get(key))
+        if spec.get(key) is not None:
+            mask &= value_mask(df,column,spec[key])
     for key, column in NUMERIC_FILTERS.items():
-        df = filter_values(df, column, spec.get(key), numeric=True)
+        if spec.get(key) is not None:
+            mask &= value_mask(df,column,spec[key],numeric=True)
+    if not mask.all():
+        df = df.loc[mask]
     if kind=='MCTC':
         df=ptype_contingencies(df)
         spec=dict(spec)
@@ -184,7 +208,7 @@ def ptype_contingencies(df):
     if not df.FCST_VAR.str.upper().eq('PTYPE').all():
         raise ValueError('Only EVS PTYPE MCTC records are supported')
     for col in ('FCST_THRESH','OBS_THRESH'):
-        if not df[col].map(lambda v:[parse_threshold(t) for t in v.split(',')]==[('>=',float(i)) for i in range(1,5)]).all():
+        if not all([parse_threshold(t) for t in v.split(',')]==[('>=',float(i)) for i in range(1,5)] for v in df[col].unique()):
             raise ValueError('PTYPE requires the EVS 1,2,3,4 category thresholds')
     if not df.N_CAT.eq(5).all(): raise ValueError('PTYPE requires five categories including no precipitation')
     parts=[]

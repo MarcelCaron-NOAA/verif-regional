@@ -2,13 +2,15 @@
 #!/usr/bin/env bash
 # EVS CAM precipitation verification, single case.
 set -eo pipefail
+export TIMEFORMAT='METplus elapsed %3R s (user %3U, system %3S)'
 
 if [[ $# -ne 1 || ! -f "$1" ]]; then
     echo "Usage: run_precip.sh MANIFEST.json" >&2
     exit 2
 fi
 
-manifest="$1"
+manifest="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+runner_dir="$(cd "$(dirname "$0")" && pwd)"
 run_dir="$(dirname "$manifest")"
 
 if [[ -n "${VR_ENV_SETUP:-}" ]]; then
@@ -167,7 +169,7 @@ source "$prep_config"
 export FHR_START="$FHR" FHR_END="$FHR" FHR_INCR=1
 
 echo "Step 1: EVS forecast PCPCombine"
-run_metplus.py -c "$machine_conf" \
+time run_metplus.py -c "$machine_conf" \
     -c "$MET_PLUS_CONF/PCPCombine_fcstCAM.conf"
 
 prepared_source="$MET_PLUS_OUT/$VR_OBS_TYPE/pcp_combine/${MODELNAME}.t${IHOUR}z.f$(printf '%03d' "$VR_FHR").a${ACC}h.${NEST}.nc"
@@ -211,25 +213,31 @@ export FHR_START="$FHR" FHR_END="$FHR" FHR_INCR=1
 
 # Original MRMS feeds are gzip-compressed. Decompress only in this job's
 # private staging directory; the source symlinks and files remain untouched.
-if [[ "$VR_OBS_TYPE" == "mrms" ]]; then
-    shopt -s nullglob globstar
-    for compressed in "$VR_OBS_ROOT"/**/*.gb2.gz; do
-        output="${compressed%.gz}"
-        if [[ -e "$output" || -L "$output" ]]; then
-            echo "ERROR: Refusing to replace $output" >&2
-            exit 8
-        fi
-        gzip -dc -- "$compressed" > "$output.tmp"
-        require_file "$output.tmp"
-        mv -- "$output.tmp" "$output"
-    done
-fi
+prepare_precip_obs() {
+    if [[ "$VR_OBS_TYPE" == "mrms" ]]; then
+        shopt -s nullglob globstar
+        for compressed in "$VR_OBS_ROOT"/**/*.gb2.gz; do
+            output="${compressed%.gz}"
+            if [[ -e "$output" || -L "$output" ]]; then
+                echo "ERROR: Refusing to replace $output" >&2
+                exit 8
+            fi
+            gzip -dc -- "$compressed" > "$output.tmp"
+            require_file "$output.tmp"
+            mv -- "$output.tmp" "$output"
+        done
+    fi
 
-echo "Step 2: EVS $obs_config PCPCombine"
-run_metplus.py -c "$machine_conf" \
-    -c "$MET_PLUS_CONF/PCPCombine_obs${obs_config}.conf"
+    echo "Step 2: EVS $obs_config PCPCombine"
+    time run_metplus.py -c "$machine_conf" \
+        -c "$MET_PLUS_CONF/PCPCombine_obs${obs_config}.conf"
 
+}
+export obs_config machine_conf
+export -f prepare_precip_obs require_file
 prepared_obs="$MET_PLUS_OUT/$VR_OBS_TYPE/pcp_combine/${VR_OBS_TYPE}.${VDATE}/${VR_OBS_TYPE}.t${VHOUR}z.a${ACC}h.${NEST}.nc"
+python3 "$runner_dir/prepared_cache.py" "$manifest" precip "$prepared_obs" \
+    bash -euo pipefail -c prepare_precip_obs
 require_file "$prepared_obs"
 
 echo "Prepared observation: $prepared_obs"
@@ -266,7 +274,7 @@ for width in "${widths[@]}"; do
 
     echo "GridStat: $GRID, neighborhood width $NBRHD_WIDTH"
 
-    run_metplus.py -c "$machine_conf" \
+    time run_metplus.py -c "$machine_conf" \
         -c "$MET_PLUS_CONF/GridStat_fcstCAM_obs${obs_config}.conf"
 
     width_stats=(

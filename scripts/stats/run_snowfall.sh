@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # EVS CAM snowfall verification, one case and statistic, multiple variables.
 set -eo pipefail
+export TIMEFORMAT='METplus elapsed %3R s (user %3U, system %3S)'
 if [[ $# -ne 1 || ! -f "$1" ]]; then
     echo "Usage: run_snowfall.sh MANIFEST.json" >&2
     exit 2
@@ -135,13 +136,13 @@ PY
 
     export job_name="vr_snow_${VAR_NAME}_prep"
     echo "PCPCombine: $VAR_NAME ${ACC}h"
-    run_metplus.py -c "$machine_conf" -c "$MET_PLUS_CONF/PCPCombine_fcstCAM.conf"
+    time run_metplus.py -c "$machine_conf" -c "$MET_PLUS_CONF/PCPCombine_fcstCAM.conf"
     prepared="$MET_PLUS_OUT/nohrsc/pcp_combine/${MODELNAME}.${FCST_VAR_NAME}.init${INITDATE}.t${IHOUR}z.f$(printf '%03d' "$VR_FHR").a${ACC}h.${NEST}.nc"
     require_file "$prepared"
     for width in "${widths[@]}"; do
         export NBRHD_WIDTH="$width" job_name="vr_snow_${VAR_NAME}_w${width}"
         echo "GridStat: $VAR_NAME $GRID neighborhood width $width"
-        run_metplus.py -c "$machine_conf" -c "$MET_PLUS_CONF/GridStat_fcstCAM_obsNOHRSC.conf"
+        time run_metplus.py -c "$machine_conf" -c "$MET_PLUS_CONF/GridStat_fcstCAM_obsNOHRSC.conf"
         files=("$stat_root"/**/*"_${FCST_VAR_NAME}_${ACC}_${ACC}H_NOHRSC_NBRHD${BOOL_NBRHD}${width}_"*.stat)
         (( ${#files[@]} == 1 )) || err_exit "Expected one STAT file for $VAR_NAME width $width"
         require_file "${files[0]}"

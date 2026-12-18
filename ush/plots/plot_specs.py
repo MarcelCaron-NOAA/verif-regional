@@ -82,7 +82,7 @@ def prepare_figures(data, cfg, spec):
         missing=set(cfg['datasets'])-set(subset.DATASET_ID)
         candidates.append(f'{kind}: missing {sorted(missing)}')
         if not subset.empty and not missing:
-            selected = subset.copy()
+            selected = subset
             break
     if selected is None:
         raise ValueError(f'No data for {spec["family"]}/{spec["variable"]}/{spec["metrics"]}; available line types: {sorted(data.LINE_TYPE.unique())}; after selection: {"; ".join(candidates)}')
@@ -128,7 +128,8 @@ def prepare_figures(data, cfg, spec):
             if not np.isfinite(spacing) or spacing<=0:
                 raise ValueError('km neighborhood widths require a positive grid_spacing_km for the shared verification grid')
     selected['X'] = selected[dimension]
-    selected = selected[selected.X.notna()].copy()
+    if not selected.X.notna().all():
+        selected = selected.loc[selected.X.notna()]
     if selected.empty:
         raise ValueError(f'No valid {dimension} coordinates for {spec["variable"]}')
     facets = FACETS.copy()
