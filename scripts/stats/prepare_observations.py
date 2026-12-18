@@ -9,6 +9,13 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from time import perf_counter
+
+# Also usable when launched as a script from a batch job.
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0,str(REPO))
+from scripts.stats.prepared_cache import reuse
 
 
 def publish(source, dest):
@@ -81,9 +88,11 @@ def prepare(info):
 
     def met(work, config, **settings):
         print(f'Preparing observations with {config}', flush=True)
+        started = perf_counter()
         subprocess.run(['run_metplus.py', '-c', str(configs / 'machine.conf'),
                         '-c', str(configs / 'prep/cam' / config)], check=True,
                        cwd=str(work), env=dict(env, DATA=str(work), **settings))
+        print(f'  {config}: {perf_counter()-started:.1f}s',flush=True)
 
     items = [i for i in info[info['obs_type'] + '_inputs'] if i.get('prepare')]
     if items:
@@ -97,30 +106,42 @@ def prepare(info):
                 name = Path(item['relative']).name
                 raw = stage / 'raw' / Path(item['source']).name
                 target = tmp / (name.rsplit('.', 2)[0] + '.grib2')
-                with gzip.open(raw, 'rb') as src, target.open('xb') as dst:
-                    shutil.copyfileobj(src, dst)
-                met(work, 'radar/RegridDataPlane_obsMRMS_' + item['variable'] + '.conf',
-                    INITDATE=info['vdate'], DOMAIN=domain, OBS_VAR=name.split('_')[0],
-                    VERIF_GRID='G091' if alaska else 'G227', GAUSS_RAD='25.395',
-                    MAX_REGRID_WIDTH='27' if alaska else '17',
-                    VERIF_GRID_DX='2.976' if alaska else '5.079')
-                publish(work / f'MRMS_{domain}' / name, stage / item['relative'])
+                config = 'radar/RegridDataPlane_obsMRMS_' + item['variable'] + '.conf'
+                settings = dict(INITDATE=info['vdate'], DOMAIN=domain, OBS_VAR=name.split('_')[0],
+                                VERIF_GRID='G091' if alaska else 'G227', GAUSS_RAD='25.395',
+                                MAX_REGRID_WIDTH='27' if alaska else '17',
+                                VERIF_GRID_DX='2.976' if alaska else '5.079')
+                dest = stage/item['relative']
+
+                def produce():
+                    with gzip.open(raw, 'rb') as src, target.open('xb') as dst:
+                        shutil.copyfileobj(src, dst)
+                    met(work, config, **settings)
+                    publish(work / f'MRMS_{domain}' / name, dest)
+                reuse(info, 'radar', [raw], [configs/'prep/cam'/config, Path(__file__)],
+                      dict(settings, VDATE=info['vdate'], vhr=info['vhour']), [dest], produce)
         else:
             date = info['accum_begin'][:8]
             raw = stage / 'raw' / Path(items[0]['source']).name
-            reports = work / date / 'validation_data/weather/spc'
-            reports.mkdir(parents=True)
-            (reports / raw.name).symlink_to(raw)
-            with raw.open('rb') as stream:
-                if not any(line.strip() and not line.startswith(b'Time,') for line in stream):
-                    raise RuntimeError(f'No SPC reports in {raw}. No zero field inferred.')
-            met(work, 'severe/Point2Grid_obsSPC_PracticallyPerfect.conf',
-                DCOMINspc=str(work), REP_DATE=date, VERIF_GRID='G211',
-                ACCUM_BEG=info['accum_begin'], ACCUM_END=info['accum_end'],
-                VERIF_GRID_DX='81.271', GAUSS_RAD='120')
-            for item in items:
-                name = Path(item['relative']).name
-                publish(work / 'point2grid' / name, stage / item['relative'])
+            config = 'severe/Point2Grid_obsSPC_PracticallyPerfect.conf'
+            settings = dict(REP_DATE=date, VERIF_GRID='G211',
+                            ACCUM_BEG=info['accum_begin'], ACCUM_END=info['accum_end'],
+                            VERIF_GRID_DX='81.271', GAUSS_RAD='120')
+            outputs = [stage/i['relative'] for i in items]
+
+            def produce():
+                reports = work / date / 'validation_data/weather/spc'
+                reports.mkdir(parents=True)
+                (reports / raw.name).symlink_to(raw)
+                with raw.open('rb') as stream:
+                    if not any(line.strip() and not line.startswith(b'Time,') for line in stream):
+                        raise RuntimeError(f'No SPC reports in {raw}. No zero field inferred.')
+                met(work, config, DCOMINspc=str(work), **settings)
+                for dest in outputs:
+                    publish(work / 'point2grid' / dest.name, dest)
+            reuse(info, 'reports', [raw], [configs/'prep/cam'/config, Path(__file__),
+                                           evs/'ush/cam/read_ascii_storm.py'],
+                  dict(settings, VDATE=info['vdate'], vhr=info['vhour']), outputs, produce)
 
     for item in info.get('outlooks', []):
         dest = Path(info['spcotlk_root']) / item['relative']

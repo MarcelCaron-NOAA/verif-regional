@@ -77,7 +77,7 @@ def discover(evs_root, model="rrfs", obs_type="metar"):
     return result
 
 
-def check_field(source, entry):
+def check_field(source, entry, inventory=None):
     """Check simple EVS fields with wgrib2; defer complex selectors."""
 
     definition = entry["definition"]
@@ -119,11 +119,14 @@ def check_field(source, entry):
         return "not checked (wgrib2 unavailable)"
 
     pattern = f":{field}:{vertical}:"
-    proc = subprocess.run(
-        [wgrib2, source, "-match", pattern, "-s"],
-        capture_output=True,
-        text=True,
-    )
+    if inventory is None:
+        inventory = {}
+    # wgrib2 -s inventories headers without decoding the gridded arrays.
+    # Reuse this result for all variables in a single forecast product.
+    if source not in inventory:
+        inventory[source] = subprocess.run([wgrib2, source, "-s"],
+                                           capture_output=True, text=True)
+    proc = inventory[source]
 
     if proc.returncode != 0:
         return (
@@ -131,7 +134,7 @@ def check_field(source, entry):
             f"{proc.stderr.strip()[:200]}"
         )
 
-    return "present" if proc.stdout.strip() else f"MISSING: {pattern}"
+    return "present" if pattern in proc.stdout else f"MISSING: {pattern}"
 
 
 

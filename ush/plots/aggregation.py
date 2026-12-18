@@ -153,8 +153,11 @@ def roc(df):
         if oy.sum() <= 0 or on.sum() <= 0:
             raise ValueError(f'{dataset}: ROC needs both events and nonevents')
         print(f'  ROC {dataset}: {n-1} probability bins; lowest bin [{thresholds[0]:g}, {thresholds[1]:g}) contains {100*oy[0]/oy.sum():.1f}% of events and {100*on[0]/on.sum():.1f}% of nonevents',flush=True)
+        events = event_count(g,'PCT')
+        pairs = g.TOTAL.sum()
+        oy_total, on_total = oy.sum(), on.sum()
         for i,t in enumerate(thresholds):
-            rows.append(dict(DATASET_ID=dataset,X=t,POFD=on[i:].sum()/on.sum(),POD=oy[i:].sum()/oy.sum(),
-                             FORECAST_COUNT=len(g),EVENT_COUNT=event_count(g,'PCT'),MATCHED_PAIRS=g.TOTAL.sum()))
+            rows.append(dict(DATASET_ID=dataset,X=t,POFD=on[i:].sum()/on_total,POD=oy[i:].sum()/oy_total,
+                             FORECAST_COUNT=len(g),EVENT_COUNT=events,MATCHED_PAIRS=pairs))
     if not rows: raise ValueError('No ROC data')
     return pd.DataFrame(rows)

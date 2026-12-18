@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Single-case deterministic radar adapter to EVS GridStat.
 set -eo pipefail
+export TIMEFORMAT='METplus elapsed %3R s (user %3U, system %3S)'
 if [[ $# -ne 1 || ! -f "$1" ]]; then
     echo 'Usage: run_radar.sh MANIFEST.json' >&2
     exit 2
@@ -79,7 +80,7 @@ for i in "${!variables[@]}"; do
     require_file "$EVSINmrms/$OBS_INPUT_TEMPLATE"
     mkdir -p "$DATA/workdirs/job$JOBNUM"/{logs,tmp,grid_stat}
     echo "GridStat: $variable $VERIF_GRID"
-    run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
+    time run_metplus.py -c "$PARMevs/metplus_config/machine.conf" \
         -c "$PARMevs/metplus_config/stats/cam/radar/GridStat_fcstCAM_obsMRMS_${variable}.conf"
     stats=("$DATA/workdirs/job$JOBNUM/grid_stat/"*.stat)
     (( ${#stats[@]} == 1 )) || err_exit "Expected one STAT file for $variable"

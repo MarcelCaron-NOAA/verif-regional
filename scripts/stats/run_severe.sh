@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Single 24h deterministic/member SSPF case, using EVS METplus configs.
 set -eo pipefail
+export TIMEFORMAT='METplus elapsed %3R s (user %3U, system %3S)'
 if [[ $# -ne 1 || ! -f "$1" ]]; then
     echo 'Usage: run_severe.sh MANIFEST.json' >&2
     exit 2
@@ -52,7 +53,7 @@ cd "$DATA"
 machine_conf="$PARMevs/metplus_config/machine.conf"
 if [[ "$VR_SOURCE" == raw ]]; then
     echo 'Step 1: EVS 24h maximum UH, thresholding and SSPF generation'
-    run_metplus.py -c "$machine_conf" -c "$HOMEevs/$VR_PREP_CONFIG"
+    time run_metplus.py -c "$machine_conf" -c "$HOMEevs/$VR_PREP_CONFIG"
     mod="$MODELNAME"
     if [[ "$VR_MODEL" != hrrr ]]; then mod="${MODELNAME}.m000${MEMNUM}"; fi
     export EVSINfcst="$DATA/sspf"
@@ -91,7 +92,7 @@ for product in "${products[@]}"; do
     export DATA="$work/$product"
     mkdir -p "$DATA"
     echo "GridStat: SSPF vs ${product^^} $VERIF_GRID"
-    run_metplus.py -c "$machine_conf" -c "$PARMevs/metplus_config/stats/cam/severe/GridStat_fcstSSPF_obs${product^^}.conf"
+    time run_metplus.py -c "$machine_conf" -c "$PARMevs/metplus_config/stats/cam/severe/GridStat_fcstSSPF_obs${product^^}.conf"
     stats=("$DATA/grid_stat/"*.stat)
     (( ${#stats[@]} == 1 )) || err_exit "Expected one STAT file for $product"
     require_file "${stats[0]}"
