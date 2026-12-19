@@ -36,12 +36,15 @@ def apply_defaults(cfg, paths):
     if raw not in obs and bypass and key in obs:
         obs[raw] = obs[key]
     root = obs.get('evs_prep_root', paths.get('evs_prep_root'))
+    if root: obs.setdefault('evs_prep_root',root)
     if bypass:
         obs[key] = obs.get(raw)
-    elif obs.get('evs_prep_root'):
+    elif obs.get('evs_prep_root') and key not in obs:
         obs[key] = root
     if key not in obs:
         obs[key] = root or obs.get(raw)
+    if obs.get('require_prepared') and not (root or obs.get(key) and obs[key]!=obs.get(raw)):
+        raise ValueError(f'Set observations.{key.split("_")[0]}.prepared_root for use_prepared: true')
     if not obs[key] or (bypass and not obs.get(raw)):
         raise ValueError(f'Set observations.{raw} for raw observation processing')
 
@@ -73,6 +76,9 @@ def outlooks(task, obs, valid, use_prep):
     grid = 'G211' if task['verification_case'] == 'severe' else 'G227'
     prepared = Path(task['spcotlk_root'])
     raw = expanded_path(obs['raw_spc_root']) if obs.get('raw_spc_root') else None
+    mode = obs.get('outlook_use_prepared')
+    if mode is not None: use_prep=mode is not False
+    if (task['verification_case']=='severe' and obs.get('require_prepared')) or mode is True: raw=None
     task['spcotlk_root'] = str(Path(task['run_dir']) / 'input/outlooks')
     task['outlooks'] = []
     for day in (1, 2, 3):
@@ -112,6 +118,7 @@ def resolve_task(task, obs):
         for item in items:
             if use and nonempty_file(Path(item['source'])):
                 continue
+            if obs.get('require_prepared'): continue
             if not obs.get('raw_mrms_root'):
                 if not use:
                     raise ValueError('Set observations.raw_mrms_root')
@@ -126,7 +133,7 @@ def resolve_task(task, obs):
             item.update(source=str(path), prepare='radar')
             task['required_evs_files'].append(f'{PREP}/radar/RegridDataPlane_obsMRMS_{var}.conf')
     elif not use or not all(nonempty_file(Path(i['source'])) for i in items):
-        if obs.get('raw_spc_root'):
+        if obs.get('raw_spc_root') and not obs.get('require_prepared'):
             date = task['accum_begin'][:8]
             path = expanded_path(obs['raw_spc_root']) / date / 'validation_data/weather/spc' / (
                 f'spc_reports_{date}.csv')

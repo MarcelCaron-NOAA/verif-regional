@@ -148,6 +148,8 @@ def resolve_buckets(root, valid, accumulation, source, relative):
 
     if source == "auto":
         candidates = hierarchy[accumulation]
+    elif type(source) is int and source in hierarchy[accumulation]:
+        candidates = (source,)
     elif source == "direct":
         candidates = (accumulation,)
     elif source == "hourly":

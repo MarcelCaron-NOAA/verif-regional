@@ -1,0 +1,90 @@
+# Illustrative, replace placeholder paths and dates for your experiment.
+name: mixed_sources
+dataset_defaults:
+  source: evs
+  root: /lfs/h1/ops/prod/com/evs/v2.0/stats/cam
+# Reusable definitions may also live in a preset YAML.
+dataset_definitions:
+  custom_control:
+    files:
+      - /path/to/external/control/**/*.stat
+    use_name: rrfs
+    label: External Control
+    style:
+      base: rrfs
+      linestyle: dashed
+models:
+  rrfs: {}
+  hrrr: {}
+  rap: {}
+  rap_lagged:
+    use_name: rap
+    init_shift_hours: -3
+    label: RAP (3-h lag)
+    style:
+      base: rap
+      linestyle: dashed
+  rrfs_ctl:
+    source: verif_regional
+    root: /path/to/retrospective_comparison
+    style:
+      color: orange
+      marker: D
+  custom_control: {}
+  external_experiment:
+    source: custom
+    root: /path/to/other/stats
+    template: 'experiment.{valid_date}/experiment_{family}.stat'
+    use_name: rrfs
+    label: External Experiment
+dates:
+  by: valid
+  start: '20261101'
+  end: '20261130'
+selection:
+  regions: [CONUS]
+  init_hours: [0, 12]
+  forecast_hours: {start: 6, end: 48, step: 6}
+processing:
+  aggregation: evs
+  equalization:
+    enabled: true
+appearance:
+  show_sample_sizes: true
+plotting:
+  - type: fhrmean
+    family: grid2obs
+    observation: metar
+    variables: [TMP2m, DPT2m]
+    metrics: [RMSE]
+    overrides:
+      models: [rrfs, hrrr, rap, rap_lagged]
+      selection:
+        init_hours: null
+        forecast_hours:
+          by: init
+          0: {start: 6, end: 48, step: 6}
+          12: {start: 6, end: 24, step: 6}
+  - type: timeseries
+    family: grid2obs
+    observation: metar
+    variables: [TMP2m]
+    metrics: [FBAR_OBAR]
+    overrides:
+      models: [rrfs_ctl, custom_control, external_experiment]
+      selection:
+        forecast_hours: [12]
+        interp_methods: [BILIN]
+      dates:
+        start: '20261110'
+        end: '20261120'
+      processing:
+        confidence_intervals:
+          enabled: true
+          repetitions: 1000
+      appearance:
+        show_sample_sizes: false
+output:
+  root: /lfs/h2/emc/stmp/${USER}/vr_configuration_plots
+machine:
+  profile: ../../machines/wcoss2.yaml

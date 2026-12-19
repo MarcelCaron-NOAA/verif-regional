@@ -23,17 +23,36 @@ An incomplete run has no completed manifest; use a new name to retry. Both the r
 
 ## Configuration conventions
 
+See [shared verification/plotting configuration](../stats/configuration.md)
+and `parm/examples/configuration/` for minimal through complex requests.
+Use `plotting` (legacy alias: `plots`) for the list of plot requests.
+All selection keys may be set globally; the optional per-plot
+`overrides` mapping accepts `models`, `dates`, `selection`, `processing`
+and `appearance`. Model subsets are used for discovery, record pruning,
+equalization and rendering; they are not merely legend filters. Mappings
+merge recursively, lists/ranges/schedules replace, and null clears inherited
+optional selections. Styles can be inherited with `style: rrfs` or
+`style: {base: rrfs, linestyle: dashed}`; omit base for automatic palette
+selection with custom style properties. Explicitly named styles must exist.
+
+
 Built-in definitions in `parm/plotting_defaults/` are ports of the pinned EVS
 reference definitions. Preset files may override them; request YAML wins.
 Use `dataset_definitions` for reusable named datasets, `dataset_defaults` for
-shared root/template settings, and `models` (or `datasets`) to select and override them. Use only one of these two equivalent keys.
-Paths are relative to the YAML declaring them. `source` selects file discovery, not a different STAT parser. The default is `evs` (daily valid-date archive template); `stat_files` is for arbitrary external STAT paths/templates; `verif_regional` is for manifest-owned runs. Explicit `files` take precedence over the source-specific discovery logic. All sources share the reader and processing pipeline. Model identity defaults to the
-dataset ID; `model` selects the STAT MODEL, and `file_model` controls the
-filename template separately. Native outputs use `source: verif_regional`, a
-root containing manifest-owned run directories, and optionally `experiment`.
-External files can be listed explicitly (`files`, including globs), or specified
-with a date template. Explicit files should contain only the requested family's
-records or distinguish them unambiguously through metadata. For initialization-date requests over valid-date archive filenames, the file
+shared root/template settings, and `models` (or `datasets`) to select and override them. Use only one of these two equivalent keys. Inline dataset definitions are applied before per-model settings.
+Paths are relative to the YAML declaring them. `source` controls file
+discovery, not the STAT parser. `evs` (default) follows EVS daily archives;
+`verif_regional` follows manifest-owned outputs, with the request-specific root
+or optional `verification_request`; `custom` accepts a template or a list
+of explicit file paths/globs. Providing files implies custom unless another
+source is explicitly chosen. All sources share the same scientific reader.
+A model key selects its MODEL by default; `use_name` optionally selects a
+different model's records. `label` affects only the legend. Different series
+may use the same MODEL with different roots or time shifts. Native discovery
+filters by model identity and rejects mixing unrelated request names at a broad
+root. Explicit files should contain only the requested family's records or
+distinguish them unambiguously through metadata.
+For initialization-date requests over valid-date archive filenames, the file
 search window is calculated from the requested initialization hours and forecast
 leads (including plot-specific overrides). If no forecast hours are selected,
 the available archive is searched; this can be slower for very large archives.
@@ -45,8 +64,11 @@ Use `plot inspect` to see exact native threshold strings alongside approximate
 converted values. Both MET operator forms (`lt305`, `ge25.4`) and symbolic forms
 (`<305`, `>=25.4`) are accepted; quote them in YAML. There is no implicit nearest
 threshold or unit guessing. Omit thresholds to select all matching thresholds
-within the other selections. Different fixed-threshold facets may yield separate
-figures; threshold means and performance diagrams retain threshold as the x/marker
+within the other selections. For an unconditional continuous score, use
+`thresholds: [NA]` and/or `obs_thresholds: [NA]` as appropriate. For example,
+dewpoint SL1L2 statistics also contain observation-conditioned populations;
+these use an explicit observation threshold in the title and filename.
+Different fixed-threshold facets may yield separate figures; threshold means and performance diagrams retain threshold as the x/marker
 dimension, with separate figures for mixed threshold operators. Performance-diagram
 legend counts represent distinct forecast cases with observed events after
 equalization, including one-category-vs-rest PTYPE cases. If models disagree on

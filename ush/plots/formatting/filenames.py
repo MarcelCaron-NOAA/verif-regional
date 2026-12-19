@@ -2,7 +2,7 @@
 import hashlib
 import json
 import re
-from .labels import neighborhood_width, date_hours, conversion
+from .labels import neighborhood_width, date_hours, conversion, distinct_observation_threshold
 from ..selection import parse_threshold
 
 
@@ -46,12 +46,21 @@ def plot_filename(cfg,spec,meta,used):
     other='valid' if by=='init' else 'init'
     other_hours=integer_choices(spec.get(other+'_hours'))
     if other_hours: parts.append(('vhr' if other=='valid' else 'ihr')+numbers(other_hours))
-    if meta.get('actual_leads'): parts.append('fhr'+numbers(meta['actual_leads']))
+    if meta.get('actual_leads'):
+        from ush.configuration import forecast_schedule
+        axis,_=forecast_schedule(spec.get('forecast_hours'))
+        leads=meta['actual_leads']
+        parts.append('fhr'+(f'{min(leads):02.0f}-{max(leads):02.0f}by{axis}' if axis else numbers(leads)))
     sym,num=parse_threshold(meta.get('FCST_THRESH','NA'))
     if sym is not None:
         a,b,_=conversion(meta,spec['appearance'])
         prefix={'>=':'ge','>':'gt','<=':'le','<':'lt','==':'eq','=':'eq','!=':'ne','':'eq'}[sym]
         parts.append(prefix+f'{num*a+b:.5g}'.replace('.','p'))
+    obs_threshold=distinct_observation_threshold(meta,spec['appearance'])
+    if obs_threshold:
+        sym,_,label=obs_threshold
+        prefix={'>=':'ge','>':'gt','<=':'le','<':'lt','==':'eq','=':'eq','!=':'ne','':'eq'}[sym]
+        parts.append('obs_'+prefix+token(label[len(sym):].replace('.','p')))
     width=neighborhood_width(meta)
     if width is not None: parts.append(f'width{width}')
     if t=='nbrscale' and spec.get('neighborhood_widths'):

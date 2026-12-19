@@ -1,6 +1,5 @@
 dataset_defaults:
   source: evs
-  template: '{model}.{valid?fmt=%Y%m%d}/evs.stats.{model}.atmos.{family}.v{valid?fmt=%Y%m%d}.stat'
 dates:
   by: valid
 selection: {}

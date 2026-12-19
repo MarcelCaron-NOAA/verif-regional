@@ -1,7 +1,7 @@
 """Plot-specific dimension/facet requirements and preparation, not rendering."""
 import pandas as pd
 import numpy as np
-from .configuration import merge, choices
+from .configuration import merge, choices, plot_models
 from .metrics import canonical, line_types
 from .selection import select, parse_threshold, time_slots
 from .equalization import equalize
@@ -75,6 +75,8 @@ def time_coverage(frame, cfg, spec, stage):
 
 
 def prepare_figures(data, cfg, spec):
+    cfg = dict(cfg, datasets={k:cfg['datasets'][k] for k in plot_models(cfg,spec)})
+    data = data[data.DATASET_ID.isin(cfg['datasets'])]
     selected = None
     candidates=[]
     for kind in candidate_types(spec):
@@ -193,4 +195,10 @@ def prepare_figures(data, cfg, spec):
         meta['actual_init_hours'] = sorted(int(x) for x in frame.INIT_HOUR.unique())
         meta['actual_valid_hours'] = sorted(int(x) for x in frame.VALID_HOUR.unique())
         meta['actual_leads'] = sorted(float(x) for x in frame.LEAD_HOURS.unique())
+        from ush.configuration import forecast_schedule
+        axis,_ = forecast_schedule(spec.get('forecast_hours'))
+        if axis:
+            meta['actual_forecast_schedule'] = {
+                str(int(h)): sorted(float(x) for x in group.LEAD_HOURS.unique())
+                for h,group in frame.groupby(axis.upper()+'_HOUR')}
         yield result, meta

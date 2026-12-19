@@ -36,7 +36,7 @@ def model_styles(cfg):
     def resolve(name, trail=()):
         if name in trail: raise ValueError(f'Cyclic style inheritance: {trail+(name,)}')
         value = styles[name].copy()
-        parent = value.pop('extends',None)
+        parent = value.pop('base',value.pop('extends',None))
         return merge(resolve(parent,trail+(name,)),value) if parent else value
     result = {}
     used = set()
@@ -48,7 +48,12 @@ def model_styles(cfg):
     for ident,d in cfg['datasets'].items():
         if ident in result: continue
         if isinstance(d['style'],dict):
-            style = merge(resolve(d['style'].get('extends','model1')),{k:v for k,v in d['style'].items() if k!='extends'})
+            base = d['style'].get('base',d['style'].get('extends'))
+            if base is None:
+                base = ident if ident in styles else next((k for k in styles if k.startswith('model') and styles[k]['color'] not in used),None)
+            if not base: raise ValueError('Generic style palette exhausted; specify style.base or define another style')
+            if base not in styles: raise ValueError(f'{ident}: unknown style.base {base}')
+            style = merge(resolve(base),{k:v for k,v in d['style'].items() if k not in ('base','extends')})
         else:
             name = next((k for k in styles if k.startswith('model') and styles[k]['color'] not in used),None)
             if name is None: raise ValueError('Generic style palette exhausted; define another style')

@@ -133,6 +133,47 @@ class PlotTests(unittest.TestCase):
             result=filter_variable(frame,cfg,dict(family='grid2obs',observation='metar'),'PTYPE','MCTC')
             self.assertEqual(list(result.OBS_VAR),['PRWE','PTYPE'])
 
+    def test_observation_only_threshold_labels_and_selection(self):
+        from ush.plots.formatting.labels import title
+        from ush.plots.formatting.filenames import plot_filename
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); request=fixture(root)
+            for ident in ('control','experiment'):
+                path=root/ident/'test.stat'
+                data=[]
+                for line in path.read_text().splitlines():
+                    fields=line.split()
+                    if len(fields)>24 and fields[9:12]==['TMP','K','Z2']:
+                        fields[9]=fields[12]='DPT'
+                        for threshold in ('NA','>=283.15','>=288.706'):
+                            fields[19:21]=['NA',threshold]
+                            data.append(' '.join(fields))
+                path.write_text('VERSION\n'+'\n'.join(data)+'\n')
+            raw=yaml.safe_load(request.read_text())
+            raw['plots']=[dict(type='fhrmean',family='grid2obs',observation='metar',
+                              variables=['DPT2m'],metrics=['ME'],forecast_hours=[12,24])]
+            request.write_text(yaml.safe_dump(raw))
+            cfg=resolve(request); run(cfg,'aggregate')
+            entries=json.loads((root/'output/test/manifest.json').read_text())['entries']
+            self.assertEqual(len(entries),3)
+            for entry in entries:
+                threshold=entry['meta']['OBS_THRESH']
+                text=title(cfg,entry['spec'],entry['meta'])
+                if threshold=='NA':
+                    self.assertNotIn('Obs >=',text)
+                    self.assertNotIn('.obs_',entry['name'])
+                else:
+                    expected={'>=283.15':50,'>=288.706':60}[threshold]
+                    self.assertIn(f'Obs >={expected} F',text)
+                    self.assertIn(f'.obs_ge{expected}.',entry['name'])
+            raw['name']='unconditioned'
+            raw['plots'][0]['obs_thresholds']=['NA']
+            request.write_text(yaml.safe_dump(raw))
+            run(resolve(request),'aggregate')
+            entries=json.loads((root/'output/unconditioned/manifest.json').read_text())['entries']
+            self.assertEqual(len(entries),1)
+            self.assertEqual(entries[0]['meta']['OBS_THRESH'],'NA')
+
     def test_evs_titles_and_filenames(self):
         from ush.plots.formatting.labels import title
         from ush.plots.formatting.filenames import plot_filename, numbers

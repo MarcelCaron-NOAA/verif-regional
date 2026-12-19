@@ -9,6 +9,7 @@ from functools import lru_cache
 import math
 import re
 from .configuration import choices, integer_choices
+from ush.configuration import time_pairs, forecast_schedule
 from .selection import variable_rules, FIELD_FILTERS, NUMERIC_FILTERS, lead_hours, threshold_match, observation_matches
 
 
@@ -31,14 +32,15 @@ class HeaderFilter:
             dates = spec.get('dates',cfg['dates'])
             start = datetime.strptime(str(dates['start']).replace('-',''),'%Y%m%d')
             end = datetime.strptime(str(dates['end']).replace('-',''),'%Y%m%d')+timedelta(days=1)
-            numeric = {col:frozenset(integer_choices(spec[key])) for key,col in NUMERIC_FILTERS.items() if spec.get(key) is not None}
+            scheduled=forecast_schedule(spec.get('forecast_hours'))[0] is not None
+            numeric = {col:frozenset(integer_choices(spec[key])) for key,col in NUMERIC_FILTERS.items() if spec.get(key) is not None and not (scheduled and key=='forecast_hours')}
             fields = {col:values_for(col,spec[key]) for key,col in FIELD_FILTERS.items() if spec.get(key) is not None}
             obs = str(spec.get('observation','')).upper()
             for kind in candidate_types(spec):
                 variables = [{col:values_for(col,v) for col,v in rule.items()}
                              for rule in variable_rules(cfg,spec,spec['variable'],kind)]
                 thresholds = {} if inspect or kind=='MCTC' else {col:choices(spec[key]) for key,col in [('thresholds','FCST_THRESH'),('obs_thresholds','OBS_THRESH')] if spec.get(key) is not None}
-                self.rules.setdefault(kind,[]).append((dates['by'],start,end,numeric,fields,obs,variables,thresholds,spec['family']))
+                self.rules.setdefault(kind,[]).append((dates['by'],start,end,numeric,fields,obs,variables,thresholds,spec['family'],frozenset(time_pairs(spec) or []) if scheduled else frozenset()))
         # A union of all allowed raw forecast-variable names is a safe,
         # inexpensive first rejection. A rule without FCST_VAR disables it.
         # Include alias source spellings, not only their canonical targets.
@@ -76,7 +78,7 @@ class HeaderFilter:
         raw = dict(zip(cols,header))
         vals = {col:normalized(col,self.aliases.get(col,{}).get(v,v)) for col,v in raw.items()}
         found=[]
-        for i,(_,_,_,num,fields,obs,variables,thresholds,family) in enumerate(self.rules[kind]):
+        for i,(_,_,_,num,fields,obs,variables,thresholds,family,pairs) in enumerate(self.rules[kind]):
             if any(vals[c] not in allowed for c,allowed in fields.items()): continue
             if not observation_matches(vals['OBTYPE'], obs, family, kind): continue
             if not any(all(vals[c] in allowed for c,allowed in rule.items()) for rule in variables): continue
@@ -101,8 +103,9 @@ class HeaderFilter:
         init,valid,lead=self._time(tokens[positions[-2]],tokens[positions[-1]])
         if lead < 0: return False
         for i in possible:
-            by,start,end,num,*_=self.rules[kind][i]
+            by,start,end,num,*_,pairs=self.rules[kind][i]
             if not start <= (init if by=='init' else valid) < end: continue
             if any(key in num and v not in num[key] for key,v in [('INIT_HOUR',init.hour),('VALID_HOUR',valid.hour),('LEAD_HOURS',lead)]): continue
+            if pairs and (init.hour,valid.hour,lead) not in pairs: continue
             return True
         return False
