@@ -31,10 +31,11 @@ def check_requests(cfg, report=False):
     from ush.plots.plot_specs import requests, candidate_types
     from ush.plots.selection import FIELD_FILTERS, NUMERIC_FILTERS
     from datetime import datetime
+    from ush.configuration import forecast_leads
     known=set(FIELD_FILTERS)|set(NUMERIC_FILTERS)|{
         'dates','type','family','variables','metrics','observation','thresholds','obs_thresholds',
         'line_type','hour_axis','neighborhood_units','grid_spacing_km','verification_grid',
-        'processing','appearance'}
+        'processing','appearance','models'}
     for location,items in [('selection',cfg.get('selection',{}))]+[(f'plots[{i}]',p) for i,p in enumerate(cfg['plots'],1)]:
         unknown=set(items)-known
         if unknown:
@@ -58,7 +59,7 @@ def check_requests(cfg, report=False):
             raise ValueError('Invalid plot dates: expected init or valid and start <= end')
         for key in NUMERIC_FILTERS:
             if spec.get(key) is None: continue
-            vals=integer_choices(spec[key])
+            vals=forecast_leads(spec[key]) if key=='forecast_hours' else integer_choices(spec[key])
             if not vals or any(v<0 or (key in ('init_hours','valid_hours') and v>23) or (key in ('neighborhood_widths','interp_points') and v==0) for v in vals):
                 raise ValueError(f'{key}: invalid selection {spec[key]}')
         if spec['type']=='vhrmean' and spec.get('hour_axis','valid') not in ('valid','init'):
@@ -106,8 +107,9 @@ def run(cfg, action, all_files=False, available=False):
             except (ValueError,KeyError,OSError,TypeError) as exc:
                 errors.append(f'Machine profile: {exc}')
         print('\n'+'-'*72+'\nInput STAT files\n'+'-'*72)
+        from ush.plots.configuration import family_models
         for family in families:
-            for ident in cfg['datasets']:
+            for ident in family_models(cfg,family):
                 try:
                     files=discover(cfg,ident,family)
                 except (ValueError,KeyError,OSError) as exc:
@@ -334,12 +336,12 @@ See scripts/plots/README.md for examples.""")
   models                  model IDs or mapping of experiment IDs to settings
   dataset_defaults.root   STAT archive root (or per-model root/files)
   dates                   by: init or valid; start/end: 'YYYYMMDD'
-  plots                   list of plot requests
+  plotting                list of plot requests (legacy: plots)
 
-Shared selection (under selection, or override within an individual plot):
+Shared selection (under selection, or plotting[].overrides.selection):
   regions                 MET mask names, e.g. [CONUS]
   init_hours, valid_hours UTC hours, e.g. [0, 12]
-  forecast_hours          leads in hours, e.g. [24, 36] or {start: 0, end: 48, step: 3}
+  forecast_hours          list, inclusive range, or schedule keyed by init/valid hour
   levels, obs_levels      MET levels, e.g. [P500], [A24]
   obs_types               literal MET OBTYPE, e.g. [PPF]
   obs_variables           literal observation fields, e.g. [LSR_PPF]
@@ -356,11 +358,11 @@ Each plot:
   hour_axis               valid (default) or init for vhrmean
   verification_grid       optional grid label for filename
   neighborhood_units      gridpoints or km; km needs grid_spacing_km
-  individual overrides    any shared selection keys, dates, processing, appearance
+  overrides               models, selection, dates, processing, appearance
 
 Other settings: output.root, machine.profile, processing, appearance,
   runtime.schema_dir, presets, dataset_defaults, dataset_definitions.
-  Model options include source, root, files, model, label, init_shift_hours.
+  Model options include source (evs, verif_regional, custom), root, files, use_name, label, init_shift_hours.
   Vector wind: UGRD_VGRD (RAOB) or UGRD_VGRD10m (METAR), VL1L2.
   Use metrics: [BCRMSE_ME] for both curves in one figure.
 
@@ -387,7 +389,7 @@ See scripts/plots/README.md and parm/examples/plot_*.yaml.""")
         if args.action=='describe':
             if args.target=='severe':
                 print("""Surrogate severe: probability threshold 0.05 = 5%, not raw UH.
-plots:
+plotting:
   - type: fhrmean
     family: severe
     observation: lsr   # NBRCTC verifies against PPF derived from reports

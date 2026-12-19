@@ -45,6 +45,9 @@ def requested_hours(cfg):
 
 def requested_cases(cfg):
     """Return (init_date, cycle, forecast_hour) tuples."""
+    if 'dates' in cfg:
+        from ush.configuration import verification_cases
+        return verification_cases(cfg['dates'],cfg['selection'])
     expt = cfg["experiment"]
 
     if "init_dates" in expt:

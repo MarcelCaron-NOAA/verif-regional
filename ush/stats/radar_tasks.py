@@ -95,7 +95,7 @@ def build_radar_task(cfg, init_date, cycle, fhr, evs_root, variables):
                 vdate=valid.strftime('%Y%m%d'), vhour=valid.strftime('%H'),
                 obs_type='mrms', statistic='neighborhood', variables=list(variables),
                 forecast_inputs=forecasts, mrms_inputs=observations,
-                spcotlk_root=str(expanded_path(obs.get('spcotlk_root', root))) if domain == 'conus' else None,
+                spcotlk_root=str(expanded_path(obs.get('spcotlk_root', obs.get('spc_root', obs.get('evs_prep_root', root))))) if domain == 'conus' else None,
                 run_dir=str(expanded_path(cfg['output']['root']) / case),
                 evs_root=str(expanded_path(evs_root)), required_evs_files=required)
 

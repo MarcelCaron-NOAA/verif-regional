@@ -68,6 +68,25 @@ def threshold_labels(xs,meta,appearance):
     return [f'{symbol}{x:.12g}' for x in converted]
 
 
+def distinct_observation_threshold(meta, appearance):
+    """A fixed observation threshold not conveyed by the forecast threshold."""
+    sym,num=parse_threshold(meta.get('OBS_THRESH','NA'))
+    if sym is None:
+        return None
+    fcst_sym,fcst_num=parse_threshold(meta.get('FCST_THRESH','NA'))
+    if (sym,num)==(fcst_sym,fcst_num):
+        return None
+    # Use the physical observation units, not the score's units or a
+    # forecast probability field's display conversion.
+    obs_meta=dict(meta)
+    obs_meta['FCST_UNITS']=meta.get('OBS_UNITS',meta.get('FCST_UNITS',''))
+    if str(meta.get('FCST_VAR','')).startswith('Prob_') or obs_meta['FCST_UNITS']!=meta.get('FCST_UNITS'):
+        obs_meta['FCST_VAR']=meta.get('OBS_VAR',meta.get('FCST_VAR',''))
+    _,_,unit=conversion(obs_meta,appearance)
+    label=threshold_labels([num],dict(obs_meta,THRESHOLD_OP=sym),appearance)[0]
+    return sym,unit,label
+
+
 def field_name(cfg,spec,meta):
     var=str(meta.get('FCST_VAR',spec['variable'])).upper()
     obs=str(meta.get('OBS_VAR','')).upper()
@@ -198,13 +217,21 @@ def title(cfg,spec,meta):
     obs=str(spec.get('observation') or meta.get('OBTYPE',''))
     obs_name=cfg.get('observation_names',{}).get(obs.lower(),obs.upper())
     second=f'{level}{long} ({threshold}{unit or "unitless"}), {domain}, Validation: {obs_name}'
+    obs_threshold=distinct_observation_threshold(meta,spec['appearance'])
+    if obs_threshold:
+        _,obs_unit,obs_label=obs_threshold
+        second+=f', Obs {obs_label}'+(f' {obs_unit}' if obs_unit else '')
     dates=spec.get('dates',cfg['dates']); actual=meta.get('actual_dates')
     start=datetime.fromisoformat(actual[0]) if actual else datetime.strptime(str(dates['start']),'%Y%m%d')
     end=datetime.fromisoformat(actual[1]) if actual else datetime.strptime(str(dates['end']),'%Y%m%d')
     by=dates['by']; hours=hour_phrase(date_hours(cfg,spec,meta))
     third=f'{by.capitalize()}'+(f' {hours}' if hours else '')+f' {start:%d %b %Y} to {end:%d %b %Y}'
     leads=meta.get('actual_leads',[])
-    if leads and t!='fhrmean':
+    from ush.configuration import forecast_schedule
+    schedule_axis,_=forecast_schedule(spec.get('forecast_hours'))
+    if leads and schedule_axis:
+        third+=f', Forecast Hours {min(leads):g}–{max(leads):g} (vary by {schedule_axis} '+('cycle)' if schedule_axis=='init' else 'hour)')
+    elif leads and t!='fhrmean':
         vals=[f'{x:.0f}' if float(x).is_integer() else f'{x:g}' for x in leads]
         lead_text=', '.join(vals)
         if len(vals)>2:

@@ -4,6 +4,7 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 from .configuration import choices, integer_choices
+from ush.configuration import time_pairs, forecast_schedule
 
 
 def lead_hours(value):
@@ -53,10 +54,15 @@ def time_slots(dates, spec, available_hours):
     by=dates['by']; other='valid' if by=='init' else 'init'
     hours=integer_choices(spec.get(by+'_hours')) or list(available_hours)
     other_hours=integer_choices(spec.get(other+'_hours'))
-    leads=integer_choices(spec.get('forecast_hours'))
-    if other_hours and leads:
-        sign=1 if by=='init' else -1
-        hours=[h for h in hours if any((h+sign*l)%24 in other_hours for l in leads)]
+    pairs=time_pairs(spec, allow_empty=True)
+    if pairs is not None:
+        expected={pair[0 if by=='init' else 1] for pair in pairs}
+        # Schedules explicitly specify the time slots even without hour filters.
+        from ush.configuration import forecast_schedule
+        if forecast_schedule(spec.get('forecast_hours'))[0]:
+            hours=sorted(expected) if spec.get(by+'_hours') is None else [h for h in hours if h in expected]
+        else:
+            hours=[h for h in hours if h in expected]
     return [d+pd.Timedelta(hours=int(h)) for d in pd.date_range(dates['start'],dates['end'],freq='D') for h in hours]
 
 
@@ -175,9 +181,15 @@ def select(df, cfg, spec, variable, kind):
     for key, column in FIELD_FILTERS.items():
         if spec.get(key) is not None:
             mask &= value_mask(df,column,spec[key])
+    scheduled=forecast_schedule(spec.get('forecast_hours'))[0] is not None
     for key, column in NUMERIC_FILTERS.items():
-        if spec.get(key) is not None:
+        if spec.get(key) is not None and not (scheduled and key=='forecast_hours'):
             mask &= value_mask(df,column,spec[key],numeric=True)
+    pairs=time_pairs(spec) if scheduled else None
+    if pairs:
+        # Test whole hour/lead tuples, not independent unions of hours and leads.
+        allowed=pd.MultiIndex.from_tuples(pairs)
+        mask &= pd.MultiIndex.from_frame(df[['INIT_HOUR','VALID_HOUR','LEAD_HOURS']]).isin(allowed)
     if not mask.all():
         df = df.loc[mask]
     if kind=='MCTC':

@@ -105,28 +105,40 @@ def discover(cfg, dataset_id, family):
         # Only manifest-owned work directories; do not ingest copied diagnostics,
         # reference archives or unrelated runs under the experiment output root.
         files = []
-        manifests = [root / 'manifest.json'] if (root / 'manifest.json').is_file() else sorted(root.glob('*/manifest.json'))
+        manifests = sorted({p for pattern in ('manifest.json','*/manifest.json','*/*/manifest.json','*/*/*/manifest.json')
+                            for p in root.glob(pattern) if (p.parent/'work').is_dir()})
+        requests = set()
         for manifest in manifests:
             m = json.loads(manifest.read_text())
             if m.get('verification_case', 'grid2obs') != family:
                 continue
             if d.get('experiment') and m.get('experiment') != d['experiment']:
                 continue
-            files.extend((manifest.parent / 'work').rglob('*.stat'))
+            if str(m.get('forecast_id',m.get('model',''))).lower()!=d['model'].lower():
+                continue
+            stat_files = [p for p in (manifest.parent / 'work').rglob('*.stat') if p.is_file() and p.stat().st_size]
+            if stat_files:
+                requests.add(m.get('experiment'))
+                files.extend(stat_files)
+        if len(requests)>1:
+            raise ValueError(f'{dataset_id}: multiple verification requests under {root}: {sorted(requests)}. Select a request-specific root or verification_request.')
     else:
         # Archive filenames are valid-date keyed, but a request may select
         # initialization dates. Derive the file window from each plot's
         # effective selections (including plot-level overrides).
         files = []
         windows = set()
-        plots = [item for item in cfg['plots'] if item['family'] == family]
+        from .configuration import plot_models
+        from ush.configuration import forecast_leads, time_pairs
+        plots = [item for item in cfg['plots'] if item['family'] == family and dataset_id in plot_models(cfg,item)]
         for item in plots or [{}]:
             selection = merge(cfg.get('selection', {}), item)
             dates = selection.get('dates', cfg['dates'])
             start = datetime.strptime(str(dates['start']).replace('-', ''), '%Y%m%d')
             end = datetime.strptime(str(dates['end']).replace('-', ''), '%Y%m%d')
             if dates['by'] == 'init':
-                leads = integer_choices(selection.get('forecast_hours'))
+                leads = forecast_leads(selection.get('forecast_hours'))
+                pairs = time_pairs(selection)
                 hours = integer_choices(selection.get('init_hours')) or list(range(24))
                 override = d.get('valid_search_days')
                 if override is not None and int(override) < 0:
@@ -138,7 +150,7 @@ def discover(cfg, dataset_id, family):
                     continue
                 if any(x < 0 for x in leads) or any(not 0 <= x <= 23 for x in hours):
                     raise ValueError('Forecast hours must be nonnegative and initialization hours must be 0–23')
-                days = (max(hours) + max(leads)) // 24 if leads else 0
+                days = max((i+l)//24 for i,v,l in pairs) if pairs else 0
                 end += timedelta(days=max(days, int(override or 0)))
             windows.add((start, end))
         if (None, None) in windows:
@@ -259,10 +271,13 @@ def load_family(cfg, family, directory, specs=None):
     from .pruning import HeaderFilter
     specs=[s for s in (requests(cfg) if specs is None else specs) if s['family']==family]
     data, provenance = [], {}
+    from .configuration import plot_models
     for ident, d in cfg['datasets'].items():
+        own = [s for s in specs if ident in plot_models(cfg,s)]
+        if not own: continue
         files = discover(cfg, ident, family)
         print(f'Loading {ident}/{family}: {len(files)} files (pruning to requested fields)',flush=True)
-        predicate=HeaderFilter(cfg,specs,d)
+        predicate=HeaderFilter(cfg,own,d)
         frame=read_stat(files, ident, d['model'], directory, desc=d.get('desc'),
                         predicate=predicate, shift=d.get('init_shift_hours',0), progress=True)
         # Explicit dataset aliases can reconcile equivalent metadata from external
@@ -285,7 +300,10 @@ def inspect_family(cfg, family, directory, all_files=False, available=False):
     specs=[s for s in requests(cfg) if s['family']==family]
     fields=('LINE_TYPE','FCST_VAR','OBS_VAR','FCST_LEV','OBS_LEV','FCST_UNITS','OBS_UNITS',
             'OBTYPE','VX_MASK','INTERP_MTHD','INTERP_PNTS','FCST_THRESH','OBS_THRESH','COV_THRESH')
+    from .configuration import plot_models
     for ident,d in cfg['datasets'].items():
+        own=[s for s in specs if ident in plot_models(cfg,s)]
+        if not own: continue
         files=discover(cfg,ident,family)
         inventory=defaultdict(int)
         total=len(files)
@@ -296,7 +314,7 @@ def inspect_family(cfg, family, directory, all_files=False, available=False):
             print('  Sampled first, middle and last archive files. Use --all-files for exhaustive coverage.',flush=True)
 
         read_stat(files,ident,d['model'],directory,desc=d.get('desc'),
-                  predicate=None if available else HeaderFilter(cfg,specs,d,inspect=True),inventory=inventory,progress=True)
+                  predicate=None if available else HeaderFilter(cfg,own,d,inspect=True),inventory=inventory,progress=True)
         if not inventory: print('  No matching headers in sampled files. Try plot inspect REQUEST.yaml --available to list fields and interpolation without record filters, or --all-files for full coverage.'); continue
         if available:
             # Collapse thresholds and masks into metadata combinations; the normal

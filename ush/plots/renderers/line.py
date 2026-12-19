@@ -8,6 +8,7 @@ from ..formatting.axes import metric_axis, discrete_axis, time_axis, marker_limi
 from ..formatting.labels import metric_values, threshold_labels, conversion, dependent_label, nonnegative_field_metric
 from ..formatting.style import legend
 from ..configuration import integer_choices
+from ush.configuration import forecast_leads, time_pairs
 from ..selection import time_slots
 
 
@@ -21,7 +22,7 @@ def render(data, cfg, spec, meta, styles):
     dates=spec.get('dates',cfg['dates'])
     xs=sorted(pd.Timestamp(x) for x in data.X.unique()) if temporal else sorted(data.X.unique())
     if app.get('missing_x','gap')=='gap':
-        if t=='fhrmean' and spec.get('forecast_hours') is not None: xs=sorted(set(xs)|set(integer_choices(spec['forecast_hours'])))
+        if t=='fhrmean' and spec.get('forecast_hours') is not None: xs=sorted(set(xs)|{lead for _,_,lead in time_pairs(spec)})
         if t=='vhrmean' and spec.get(spec.get('hour_axis','valid')+'_hours') is not None: xs=sorted(set(xs)|set(integer_choices(spec[spec.get('hour_axis','valid')+'_hours'])))
         if t=='nbrscale' and spec.get('neighborhood_widths') is not None: xs=sorted(set(xs)|set(integer_choices(spec['neighborhood_widths'])))
         if temporal:

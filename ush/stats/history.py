@@ -85,6 +85,7 @@ def requirements(task, cfg):
         key = kind + '_inputs'
         if all(nonempty_file(Path(i['source'])) for i in task[key]):
             return []
+        if kind == 'mrms' and obs.get('require_prepared'): return []
         if kind == 'mrms' and obs.get('mrms_layout') == 'evs':
             raise ValueError('HPSS supplies raw MRMS. Choose mrms_layout: auto or raw.')
         acc = task['accumulation']
@@ -106,7 +107,7 @@ def requirements(task, cfg):
                     # three-hour buckets on aligned times, or hourly.
                     buckets = [b for b in buckets if b != 3 or valid.hour % 3 == 0]
             else:
-                buckets = [{'hourly': 1, '3hourly': 3, 'direct': acc}[mode]]
+                buckets = [mode if type(mode) is int else {'hourly': 1, '3hourly': 3, 'direct': acc}[mode]]
             alternatives = []
             for bucket in buckets:
                 ends = [valid - dt.timedelta(hours=i) for i in range(acc-bucket, -1, -bucket)]
@@ -125,7 +126,7 @@ def requirements(task, cfg):
             staged = (f'atmos.{end:%Y%m%d}/ccpa/{path.name}' if kind == 'ccpa'
                       else mrms_relative(end, bucket, domain=task['domain']) + '.gz')
             task[key].append(dict(source=str(path), relative=staged))
-    elif family == 'radar':
+    elif family == 'radar' and not obs.get('require_prepared'):
         domain = 'alaska' if task['domain'] == 'ak' else 'conus'
         for item in task['mrms_inputs']:
             if 'missing' not in item and nonempty_file(Path(item['source'])):
@@ -140,7 +141,7 @@ def requirements(task, cfg):
                 item.pop('missing', None)
                 item.update(source=str(path), prepare='radar')
                 task['required_evs_files'].append(f'{PREP}/radar/RegridDataPlane_obsMRMS_{var}.conf')
-    elif family == 'severe':
+    elif family == 'severe' and not obs.get('require_prepared'):
         if not all(nonempty_file(Path(item['source'])) for item in task['spc_inputs']):
             date = task['accum_begin'][:8]
             rel = f'dcom/{date}/validation_data/weather/spc/spc_reports_{date}.csv'
@@ -152,6 +153,7 @@ def requirements(task, cfg):
                 if dep not in task['required_evs_files']:
                     task['required_evs_files'].append(dep)
     for issue in task.get('outlooks', []):
+        if (family=='severe' and obs.get('require_prepared')) or obs.get('outlook_use_prepared') is True: continue
         if issue['masks'] or issue.get('archive'):
             continue
         day, date = issue['day'], issue['date']

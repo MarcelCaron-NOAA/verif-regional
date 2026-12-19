@@ -1,0 +1,25 @@
+# Explicit raw MRMS processing, summing 1-hour buckets to 3-hour precipitation.
+name: configuration_precip_ak
+models: [rrfs]
+dates:
+  by: valid
+  start: '20261215'
+  end: '20261215'
+selection:
+  domain: ak
+  valid_hours: [12]
+  forecast_hours: [12]
+verification:
+  precip:
+    mrms:
+      accumulations: [3]
+      statistics: [categorical, neighborhood]
+observations:
+  mrms:
+    use_prepared: false
+    input_accumulation_hours: 1
+    # raw_root: /path/to/raw/mrms
+output:
+  root: /lfs/h2/emc/stmp/${USER}/vr_configuration
+machine:
+  profile: ../../machines/wcoss2.yaml

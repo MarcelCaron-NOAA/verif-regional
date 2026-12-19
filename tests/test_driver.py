@@ -14,10 +14,15 @@ spec.loader.exec_module(driver)
 
 class DriverTest(unittest.TestCase):
     def test_grid2obs_plan_calls_global_show_plan(self):
-        cfg = dict(experiment=dict(init_date='20240506', cycle=0, forecast_hour=9))
-        task = dict(init_date='20240506', cycle='00', fhr=9, forecast_inputs={})
+        cfg = dict(experiment=dict(init_date='20240506', cycle=0, forecast_hour=9),
+                   verification={'grid2obs':{'metar':['TMP2m']}},
+                   machine={'profile':'machine.yaml'})
+        task = dict(init_date='20240506', cycle='00', fhr=9, forecast_inputs={},
+                    forecast_id='rrfs', obs_type='metar', run_dir='/unused')
         with patch.object(driver, 'read_yaml', return_value=cfg), \
-                patch.object(driver, 'grid2obs_requests', return_value=[('metar', ['TMP2m'])]), \
+                patch.object(driver, 'resolve_verification', return_value=[(cfg,False)]), \
+                patch.object(driver, 'apply_machine'), \
+                patch.object(driver, 'apply_defaults'), \
                 patch.object(driver, 'spec', return_value=task), \
                 patch.object(driver, 'show_plan', return_value=[]) as plan:
             self.assertEqual(driver.main(['plan', 'test.yaml']), 0)

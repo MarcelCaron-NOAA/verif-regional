@@ -9,11 +9,15 @@ from ..formatting.labels import title, model_label
 
 
 def render(data,cfg,spec,meta,target):
-    cfg = dict(cfg, datasets={key:dict(d, label=model_label(d,cfg,spec,meta))
-                              for key,d in cfg['datasets'].items()})
+    from ..configuration import plot_models
+    # Assign colors from the complete request so the same model keeps its style
+    # across plots with different subsets.
+    styles = model_styles(cfg)
+    cfg = dict(cfg, datasets={key:dict(cfg['datasets'][key], label=model_label(cfg['datasets'][key],cfg,spec,meta))
+                              for key in plot_models(cfg,spec)})
     with plt.rc_context(rc_settings(spec['appearance'],spec['type'])):
         fn={'perfdiag':performance,'roc':roc}.get(spec['type'],line)
-        fig,ax=fn(data,cfg,spec,meta,model_styles(cfg))
+        fig,ax=fn(data,cfg,spec,meta,styles)
         try:
             decorate(fig,ax,cfg,spec)
             diagram=spec['type'] in ('perfdiag','roc')

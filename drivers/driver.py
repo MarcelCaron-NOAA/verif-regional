@@ -41,6 +41,8 @@ from ush.stats.radar_tasks import radar_request, build_radar_task, show_radar_pl
 from ush.stats.severe_tasks import severe_request, build_severe_task, show_severe_plan, stage_severe_task
 from ush.task_planner import check_forecast_paths, requested_hours, requested_cases
 from ush.task_state import ensure_safe_run, record_submission
+from ush.configuration import read_yaml
+from ush.stats.configuration import resolve as resolve_verification, apply_machine, set_run_layout
 from scripts.stats.prepared_cache import prepared_root
 
 MODEL_TEMPLATE = (
@@ -54,16 +56,6 @@ REQUIRED_EVS_FILES = [
     'parm/metplus_config/stats/cam/grid2obs/PointStat_fcstCAM_obsMETAR_VAR2.conf',
     'parm/metplus_config/machine.conf',
 ]
-
-
-def read_yaml(path: Path) -> dict:
-    if not path.is_file():
-        raise ValueError(f"Configuration does not exist: {path}")
-    data = yaml.safe_load(path.read_text())
-    if not isinstance(data, dict):
-        raise ValueError(f"Expected YAML mapping at {path}")
-    return data
-
 
 
 def grid2obs_requests(cfg):
@@ -814,15 +806,145 @@ def write_job(s: dict, manifest_path: Path):
     return job
 
 
+def plan_tasks(cfg, canonical, config_path, args, machine, machine_path):
+    """Build all model tasks and input requirements, without staging or submitting."""
+    needs, prepared = [], []
+    apply_machine(cfg,machine)
+    forecast_defaults(cfg,machine)
+    apply_defaults(cfg, cache_defaults(cfg, machine.get("paths", {})))
+    family=next(iter(cfg["verification"]))
+    if family=="grid2obs":
+        context={'cfg':cfg,'machine':machine,'machine_cfg':machine_path}
+        requests=grid2obs_requests(cfg)
+        for init_date,cycle,hour in requested_cases(cfg):
+            for obs_type,_ in requests:
+                task=spec(config_path,args.evs_root,fhr_override=hour,
+                          init_date_override=init_date,cycle_override=cycle,
+                          obs_type_override=obs_type,context=context)
+                if canonical: set_run_layout(task,cfg)
+                needs.extend(requirements(task,cfg))
+                needs.extend(forecast_requirements(task,cfg))
+                prepared.append((task,show_plan,stage))
+    else:
+        request_fn,build,show,stage_fn={
+            'precip':(precip_request,build_precip_task,show_precip_plan,stage_precip_task),
+            'snowfall':(snowfall_request,build_snowfall_task,show_snowfall_plan,stage_snowfall_task),
+            'radar':(radar_request,build_radar_task,show_radar_plan,stage_radar_task),
+            'severe':(severe_request,build_severe_task,show_severe_plan,stage_severe_task),
+        }[family]
+        requests=request_fn(cfg)
+        evs_root=expand(args.evs_root or os.getenv('VERIF_REGIONAL_EVS_ROOT') or str(REPO/'evs'))
+        exp_env=cfg.get('environment',{})
+        site_env=machine.get('environment',{})
+        def environment_path(key):
+            value=exp_env.get(key) or site_env.get(key)
+            return str(expand(value,config_path.parent if exp_env.get(key) else machine_path.parent)) if value else ''
+        for day,cycle,hour in requested_cases(cfg):
+            for request in requests:
+                task=build(cfg,day,cycle,hour,evs_root,*request)
+                task.update(machine=machine,machine_config=str(machine_path),
+                            env_setup=environment_path('setup_script'),fix_root=environment_path('fix_root'),
+                            variables=task.get('variables',['APCP']),observation_mapping=False,
+                            prepared_cache=prepared_root(cfg))
+                if canonical: set_run_layout(task,cfg)
+                resolve_task(task,cfg.get('observations',{}))
+                needs.extend(requirements(task,cfg))
+                needs.extend(forecast_requirements(task,cfg))
+                prepared.append((task,show,stage_fn))
+    return prepared,needs
+
+
+def execute_requests(args, config_path, raw):
+    """Preflight the entire request; prepare all jobs before issuing qsub."""
+    configs=resolve_verification(config_path,raw,args.command)
+    all_tasks,all_needs=[],[]
+    machine_path=expand(configs[0][0]['machine']['profile'],config_path.parent)
+    machine=read_yaml(machine_path)
+    for cfg,canonical in configs:
+        if 'verification' not in cfg:
+            all_needs.extend(native_requirements(cfg,machine))
+            continue
+        tasks,needs=plan_tasks(cfg,canonical,config_path,args,machine,machine_path)
+        all_tasks.extend(tasks)
+        all_needs.extend(needs)
+    if all_tasks:
+        check_forecast_paths(task for task,_,_ in all_tasks)
+        paths=[task['run_dir'] for task,_,_ in all_tasks]
+        if len(paths)!=len(set(paths)):
+            raise ValueError('Multiple verification tasks would write to the same directory')
+    if args.command=='fetch':
+        return fetch(args,configs[0][0],machine,all_needs)
+    if not all_tasks: raise ValueError('No verification tasks selected')
+    if args.command=='submit' and not 1<=len(all_tasks)<=args.max_submit:
+        raise ValueError(f'Experiment contains {len(all_tasks)} tasks, exceeding --max-submit={args.max_submit}')
+    if args.command=='plan' and all_needs:
+        print('Archive inputs may be needed. Use fetch CONFIG.yaml for an offline preview.')
+    failed=False
+    skipped=0
+    ready=[]
+    inventories={}
+    for task,show,stage_fn in all_tasks:
+        print(f"\n{'=' * 50}")
+        print(f"Model {task['forecast_id']} / Init {task['init_date']} {task['cycle']}Z / "
+              f"F{task['fhr']:03d} / {'SSPF' if task.get('severe_products')==[] else task['obs_type'].upper()}")
+        print('='*50)
+        grid=show is show_plan
+        if grid:
+            problems=show(task,check_field=args.check_fields)
+        else:
+            if args.check_fields: task['field_issues']=check_gridded_fields(task,inventories)
+            if task.get('prepared_cache') and task['verification_case'] in ('precip','radar','severe'):
+                print(f"Prepared observations: reuse from {task['prepared_cache']}")
+            problems=show(task)
+        if problems:
+            # Retain the historical grid2obs skip-on-missing-input behavior for
+            # legacy multi-case requests only. New requests require full preflight.
+            missing=grid and (not Path(task['source']).is_file() or not task['obs_file']
+                             or not Path(task['obs_file']).is_file() or not Path(task['obs_file']).stat().st_size)
+            if args.command!='plan' and not configs[0][1] and len(all_tasks)>1 and missing:
+                print(f"SKIPPED F{task['fhr']:03d}: missing input")
+                skipped+=1
+                continue
+            failed=True
+            continue
+        if args.command!='plan':
+            ensure_safe_run(task)
+            ready.append((task,stage_fn))
+    if args.command=='plan':
+        return int(failed)
+    if failed:
+        raise RuntimeError('Verification preflight failed; no jobs submitted')
+    jobs=[]
+    for task,stage_fn in ready:
+        manifest=stage_fn(task)
+        if args.command in ('write-job','submit'):
+            jobs.append((task,write_job(task,manifest)))
+    if args.command=='submit':
+        for task,job in jobs:
+            result=subprocess.run(['qsub','-V',str(job)],check=True,capture_output=True,text=True)
+            job_id=result.stdout.strip()
+            job_name,log_file=job_details(task)
+            print(f"\nPBS job submitted\n  Job ID:   {job_id}\n  Job name: {job_name}\n  Log:      {log_file}")
+            try:
+                submission=record_submission(task,job_id,job_name,log_file)
+            except OSError as exc:
+                raise RuntimeError(f"PBS job {job_id} WAS submitted, but its submission record could not be written: {exc}. Check PBS before resubmitting.") from exc
+            print(f"  Submission: {submission}")
+    label={'stage':'staged','write-job':'job_written','submit':'submitted'}[args.command]
+    print(f"\nSummary: {len(ready)} {label}, {skipped} skipped, submission/planning errors=no")
+    return int(not ready)
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == 'plot':
         from scripts.plots.run import main as plot_main
         return plot_main(argv[1:])
+    if argv and argv[0]=='stats': argv=argv[1:]
     parser = argparse.ArgumentParser(description=__doc__, epilog="For independent plotting: driver.py plot --help")
     parser.add_argument(
         'command',
-        choices=['plan', 'stage', 'write-job', 'submit', 'list-variables', 'fetch']
+        choices=['plan', 'stage', 'write-job', 'submit', 'list-variables', 'list-settings', 'fetch']
     )
     parser.add_argument('config', type=Path, nargs='?')
     parser.add_argument('--model', default='rrfs')
@@ -845,6 +967,9 @@ def main(argv=None):
     if args.command != 'fetch' and (args.pbs or args.execute):
         parser.error('--pbs and --execute apply only to fetch')
     try:
+        if args.command == 'list-settings':
+            print('Verification request:\n  name                     request/output name\n  models                   list of operational IDs, or mapping of custom names\n    verification_profile   rrfs, rrfsmem, hrrr (custom IDs need a profile)\n    member                 member number for rrfsmem\n    input                  per-model forecast root/template(s)\n    overrides              dates and selection\n  dates                    by: init or valid; start/end or days\n  selection                domain (default conus), init_hours, valid_hours,\n                           forecast_hours (list, range or by-hour schedule)\n  verification             one family: grid2obs, precip, snowfall, radar, severe\n  input                    common forecast root, template or templates\n  observations             prepbufr, ccpa, mrms, nohrsc, spc; optional EVS prep/cache\n  output.root              output directory\n  machine.profile          machine configuration YAML\n  archive                  root; forecasts: true only for operational data\nSee parm/examples/configuration/ and scripts/stats/configuration.md.\nFor plotting: driver.py plot list settings')
+            return 0
         if args.command == 'list-variables':
             evs_root = expand(
                 args.evs_root
@@ -879,340 +1004,7 @@ def main(argv=None):
                 f"Configuration YAML required for {args.command}"
             )
         config_path = args.config.resolve()
-        
-        cfg = read_yaml(config_path)
-        needs = []
-        # The absence of verification plus explicit native products is an
-        # archive-only request, not a statistical verification workflow.
-        if 'verification' not in cfg and 'products' in cfg.get('input', {}):
-            if args.command != 'fetch':
-                raise ValueError('Native forecast-only requests use fetch, not statistics commands')
-            machine = read_yaml(expand(cfg['machine']['profile'], config_path.parent))
-            return fetch(args, cfg, machine, native_requirements(cfg, machine))
-
-        if any(family in cfg.get("verification", {}) for family in ("precip", "snowfall", "radar", "severe")):
-            if "severe" in cfg["verification"]:
-                requests = severe_request(cfg)
-                build_task, show_gridded_plan, stage_task = (
-                    build_severe_task, show_severe_plan, stage_severe_task
-                )
-            elif "radar" in cfg["verification"]:
-                requests = radar_request(cfg)
-                build_task, show_gridded_plan, stage_task = (
-                    build_radar_task, show_radar_plan, stage_radar_task
-                )
-            elif "snowfall" in cfg["verification"]:
-                requests = snowfall_request(cfg)
-                build_task, show_gridded_plan, stage_task = (
-                    build_snowfall_task, show_snowfall_plan, stage_snowfall_task
-                )
-            else:
-                requests = precip_request(cfg)
-                build_task, show_gridded_plan, stage_task = (
-                    build_precip_task, show_precip_plan, stage_precip_task
-                )
-            evs_root = expand(
-                args.evs_root
-                or os.getenv("VERIF_REGIONAL_EVS_ROOT")
-                or str(REPO / "evs")
-            )
-
-            machine_path = expand(
-                cfg["machine"]["profile"],
-                config_path.parent,
-            )
-            machine = read_yaml(machine_path)
-            forecast_defaults(cfg, machine)
-            apply_defaults(cfg, cache_defaults(cfg, machine.get("paths", {})))
-            prepared_cache = prepared_root(cfg)
-
-            experiment_env = cfg.get("environment") or {}
-            machine_env = machine.get("environment") or {}
-
-            exp_setup = experiment_env.get("setup_script") or ""
-            exp_fix = experiment_env.get("fix_root") or ""
-
-            env_setup = (
-                exp_setup or machine_env.get("setup_script") or ""
-            )
-            fix_root = (
-                exp_fix or machine_env.get("fix_root") or ""
-            )
-
-            env_base = (
-                config_path.parent if exp_setup else machine_path.parent
-            )
-            fix_base = (
-                config_path.parent if exp_fix else machine_path.parent
-            )
-
-            cases = [
-                (init_date, cycle, hour, request)
-                for init_date, cycle, hour, in requested_cases(cfg)
-                for request in requests
-            ]
-
-            if args.command == "submit":
-                if args.max_submit < 1:
-                    raise ValueError("--max-submit must be positive")
-                if len(cases) > args.max_submit:
-                    raise ValueError(
-                        f"Experiment contains {len(cases)} tasks, "
-                        f"exceeding --max-submit={args.max_submit}"
-                    )
-
-            prepared = []
-
-            for init_date, cycle, hour, request in cases:
-                task = build_task(
-                    cfg, init_date, cycle, hour, evs_root,
-                    *request,
-                )
-                task.update({
-                    "machine": machine,
-                    "machine_config": str(machine_path),
-                    "env_setup": (
-                        str(expand(env_setup, env_base))
-                        if env_setup else ""
-                    ),
-                    "fix_root": (
-                        str(expand(fix_root, fix_base))
-                        if fix_root else ""
-                    ),
-                    "variables": task.get("variables", ["APCP"]),
-                    "observation_mapping": False,
-                    "prepared_cache": prepared_cache,
-                })
-
-                resolve_task(task, cfg.get("observations", {}))
-                needs.extend(requirements(task, cfg))
-                needs.extend(forecast_requirements(task, cfg))
-                prepared.append(task)
-
-            check_forecast_paths(prepared)
-            if args.command == "fetch":
-                return fetch(args, cfg, machine, needs)
-            if args.command == 'plan' and needs:
-                print('Archive inputs may be needed. Use fetch CONFIG.yaml for an offline preview.')
-            processed = 0
-            failed = False
-
-            inventories = {}
-            for task in prepared:
-                print(f"\n{'=' * 50}")
-                print(
-                    f"Init {task['init_date']} "
-                    f"{task['cycle']}Z / "
-                    f"F{task['fhr']:03d} / "
-                    f"{'SSPF' if task.get('severe_products') == [] else task['obs_type'].upper()}"
-                )
-                print(f"{'=' * 50}")
-
-                if args.check_fields:
-                    task["field_issues"] = check_gridded_fields(task, inventories)
-                if task.get("prepared_cache") and task["verification_case"] in ("precip","radar","severe"):
-                    print(f"Prepared observations: reuse from {task['prepared_cache']}")
-                problems = show_gridded_plan(task)
-                if problems:
-                    failed = True
-                    if args.command == "plan":
-                        continue
-                    raise RuntimeError(
-                        "Gridded verification preflight failed"
-                    )
-
-                if args.command == "plan":
-                    continue
-
-                ensure_safe_run(task)
-                manifest = stage_task(task)
-
-                if args.command in ("write-job", "submit"):
-                    job = write_job(task, manifest)
-
-                    if args.command == "submit":
-                        result = subprocess.run(
-                            ["qsub", "-V", str(job)],
-                            check=True,
-                            capture_output=True,
-                            text=True,
-                        )
-
-                        job_id = result.stdout.strip()
-                        job_name, log_file = job_details(task)
-
-                        print("\nPBS job submitted")
-                        print(f"  Job ID:   {job_id}")
-                        print(f"  Job name: {job_name}")
-                        print(f"  Log:      {log_file}")
-
-                        submission = record_submission(
-                            task, job_id, job_name, log_file
-                        )
-                        print(f"  Submission: {submission}")
-
-                processed += 1
-
-            if args.command != "plan":
-                print(
-                    f"\nSummary: {processed} "
-                    f"{args.command} task(s)"
-                )
-
-            return 1 if failed else 0
-
-        time_cases = requested_cases(cfg)
-        requests = grid2obs_requests(cfg)
-
-        cases = [
-            (init_date, cycle, hour, obs_type)
-            for init_date, cycle, hour in time_cases
-            for obs_type, _ in requests
-        ]
-
-        if args.command == "submit":
-            if args.max_submit < 1:
-                raise ValueError("--max-submit must be positive")
-            if len(cases) > args.max_submit:
-                raise ValueError(
-                    f"Experiment contains {len(cases)} tasks, exceeding "
-                    f"the submission limit of {args.max_submit}. "
-                    "Use --max-submit to authorize a larger batch."
-                )
-    
-        failed = False
-        processed = 0
-        skipped = 0
-
-        
-        # Resolve and validate every task before starting submission.
-        # A malformed RAOB request must not be discovered only
-        # after the METAR jobs have already been submitted.
-        prepared = []
-
-        context = {'cfg': cfg}
-        for init_date, cycle, hour, obs_type in cases:
-            s = spec(
-                config_path,
-                args.evs_root,
-                fhr_override=hour,
-                init_date_override=init_date,
-                cycle_override=cycle,
-                obs_type_override=obs_type,
-                context=context,
-            )
-            needs.extend(requirements(s, cfg))
-            needs.extend(forecast_requirements(s, cfg))
-            prepared.append(
-                (init_date, cycle, hour, obs_type, s)
-            )
-
-        check_forecast_paths(row[-1] for row in prepared)
-        if args.command == 'fetch':
-            return fetch(args, cfg, prepared[0][-1]['machine'], needs)
-        if args.command == 'plan' and needs:
-            print('Archive inputs may be needed. Use fetch CONFIG.yaml for an offline preview.')
-        for init_date, cycle, hour, obs_type, s in prepared:
-
-            print(f"\n{'=' * 50}")
-            print(
-                f"Init {init_date} {cycle:02d}Z / "
-                f"F{hour:03d} / {obs_type.upper()}"
-            )
-            print(f"{'=' * 50}")
-
-            if args.command == 'plan':
-                problems = show_plan(
-                    s, check_field=args.check_fields
-                )
-                failed = failed or bool(problems)
-                continue
-
-            # Missing forecast/obs inputs are common in retrospectives.
-            # Skip these tasks without stopping the others.
-            missing_input = (
-                not Path(s['source']).is_file()
-                or not s['obs_file']
-                or not Path(s['obs_file']).is_file()
-                or not Path(s['obs_file']).stat().st_size
-            )
-
-            if len(cases) > 1 and missing_input:
-                print(f"SKIPPED F{hour:03d}: missing input")
-                print(f"  Forecast: {s['source']}")
-                print(f"  Obs:      {s['obs_file']}")
-                skipped += 1
-                continue
-
-            try:
-                ensure_safe_run(s)
-                manifest_path = stage(s)
-
-                if args.command in ('write-job', 'submit'):
-                    job = write_job(s, manifest_path)
-
-                    if args.command == 'submit':
-                        result = subprocess.run(
-                            ['qsub', '-V', str(job)],
-                            check=True,
-                            capture_output=True,
-                            text=True,
-                        )
-
-                        job_id = result.stdout.strip()
-                        job_name, log_file = job_details(s)
-
-                        print("\nPBS job submitted")
-                        print(f"  Job ID:     {job_id}")
-                        print(f"  Job name:   {job_name}")
-                        print(f"  Job script: {job}")
-                        print(f"  Log:        {log_file}")
-                        try:
-                            submission_file = record_submission(
-                                s, job_id, job_name, log_file
-                            )
-                        except OSError as exc:
-                            raise RuntimeError(
-                                f"PBS job {job_id} WAS submitted, but its "
-                                f" submission record could not be written: {exc}. "
-                                f"Do not submit it again without checking PBS."
-                            ) from exc
-                        print(f"  Submission: {submission_file}")
-                        print(
-                            f"  Statistics: "
-                            f"{Path(s['run_dir']) / 'work/grid2obs/METplus_output'}"
-                        )
-
-                processed += 1
-
-            except (
-                ValueError,
-                KeyError,
-                RuntimeError,
-                OSError,
-                subprocess.SubprocessError,
-            ) as exc:
-                print(
-                    f"ERROR F{hour:03d}: {exc}",
-                    file=sys.stderr,
-                )
-                failed = True
-
-        action_labels = {
-            "stage": "staged",
-            "write-job": "job_written",
-            "submit": "submitted",
-        }
-        if args.command != 'plan':
-            print(
-                f"\nSummary: {processed} {action_labels[args.command]}, "
-                f"{skipped} skipped, "
-                f"submission/planning errors={'yes' if failed else 'no'}"
-            )
-            if processed == 0:
-                return 1
-
-        return 1 if failed else 0
+        return execute_requests(args,config_path,read_yaml(config_path))
 
     except (
         ValueError,
@@ -1220,6 +1012,7 @@ def main(argv=None):
         RuntimeError,
         OSError,
         subprocess.SubprocessError,
+        TypeError,
     ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
