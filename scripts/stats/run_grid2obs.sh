@@ -177,7 +177,7 @@ export VAR_NAME="$VR_VARIABLE"
 export job_name="vr_${MODELNAME}_${VAR_NAME}"
 export MET_PLUS_OUT="$DATA/$VERIF_CASE/METplus_output"
 export MET_CONFIG_OVERRIDES=''
-export OMP_NUM_THREADS=1
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 
 
 # EVS observation preprocessing for METAR or RAOB.

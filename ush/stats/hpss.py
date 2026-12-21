@@ -317,6 +317,8 @@ def fetch(args, cfg, machine, needs):
                 raise ValueError(f'Invalid cached input: {exc}') from exc
         print('Cache verified. No transfer submitted.')
         return 0
+    from ush.job_config import resource_settings, select_resource
+    resources = resource_settings(machine, transfer=True)
     profile = machine.get('transfer', {})
     logdir = Path(os.path.expandvars(profile.get('logs', '/lfs/h2/emc/stmp/$USER/logs')))
     logdir.mkdir(parents=True, exist_ok=True)
@@ -333,8 +335,8 @@ def fetch(args, cfg, machine, needs):
               + digest + ' || { echo "YAML changed after submission"; exit 1; }\n'
               + shlex.join(command) + '\n')
     print('Transfer log:', log, flush=True)
-    subprocess.run(['qsub', '-q', profile.get('queue', 'dev_transfer'), '-A', machine['account'],
-                    '-N', 'vr_fetch', '-l', 'select=1:ncpus=1', '-l',
-                    'walltime=' + profile.get('walltime', '01:00:00'), '-j', 'oe', '-o', str(log)],
+    subprocess.run(['qsub', '-q', resources['queue'], '-A', resources['account'],
+                    '-N', 'vr_fetch', '-l', select_resource(resources), '-l',
+                    'walltime=' + resources['walltime'], '-j', 'oe', '-o', str(log)],
                    input=script, text=True, check=True)
     return 0

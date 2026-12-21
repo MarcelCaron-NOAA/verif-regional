@@ -14,6 +14,9 @@ import yaml
 ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from ush.plots.configuration import resolve, TYPES, FAMILIES
+from ush import job_control as jc
+from ush.job_config import resource_settings, scratch_settings, describe_resources, pbs_directives
+from scripts.run_attempt import execute as execute_attempt
 
 
 def output_dir(cfg):
@@ -84,11 +87,25 @@ def check_requests(cfg, report=False):
     return list(dict.fromkeys(warnings))
 
 
-def run(cfg, action, all_files=False, available=False):
+def run(cfg, action, all_files=False, available=False, force=False, work_output=None):
     from ush.plots.ingestion import discover, schema_directory, load_family, inspect_family
     from ush.plots.selection import prepare
     from ush.plots.plot_specs import requests, prepare_figures
     families=list(dict.fromkeys(item['family'] for item in cfg['plots']))
+    if action in ('run','aggregate') and work_output is None:
+        return managed_plot(cfg, action, force=force)
+    if action=='status':
+        out=output_dir(cfg)
+        jc.experiment(out,'plot',jc.science(cfg))
+        jobs=out/'jobs'
+        if (jobs/'status.json').exists():
+            with jc.lock(jobs):
+                current=jc.refresh(jobs)
+                value=jc.status_record(jobs)
+        else:
+            current,value='not_submitted',{}
+        print(f'{cfg["name"]}: {current}'+(f' (PBS {value["job_id"]})' if value.get('job_id') else ''))
+        return
     if action=='plan':
         print(f'Plot request: {cfg["name"]}\nOutput: {output_dir(cfg)}')
         print('\n'+'-'*72+'\nPlot settings\n'+'-'*72)
@@ -96,16 +113,24 @@ def run(cfg, action, all_files=False, available=False):
         errors=[]
         blockers=[]
         out=output_dir(cfg)
-        existing=[p for p in (out,out.parent/(out.name+'.submission')) if p.exists()]
-        if existing:
-            blockers.append(f'Experiment already exists: {existing[0]}. Choose a new name in your YAML.')
-        # Check the same PBS profile as submit, if one was supplied. Direct
-        # execution does not require a machine profile.
-        if cfg.get('machine',{}).get('profile'):
-            try:
-                pbs_settings(cfg)
-            except (ValueError,KeyError,OSError,TypeError) as exc:
-                errors.append(f'Machine profile: {exc}')
+        current='not_submitted'
+        try:
+            jc.experiment(out,'plot',jc.science(cfg))
+            current=jc.state(out/'jobs')
+            print(f'  Experiment status: {current}')
+            if current in ('unknown','submitting'):
+                blockers.append('Submission state is uncertain; use plot status before resubmitting.')
+        except (ValueError,OSError) as exc:
+            blockers.append(str(exc))
+        try:
+            r, scratch, _, _=execution_settings(cfg, require_machine=False)
+            if r: print(f'  Resources: {describe_resources(r)}')
+            print(f'  Scratch: {scratch["root"]} (keep on success: {scratch["keep_on_success"]})')
+        except (ValueError,KeyError,OSError,TypeError) as exc:
+            errors.append(f'Machine profile: {exc}')
+        if current=='completed' and not force and not blockers and not errors:
+            print('Experiment completed; no new submission needed. Use --force to recompute.')
+            return 0
         print('\n'+'-'*72+'\nInput STAT files\n'+'-'*72)
         from ush.plots.configuration import family_models
         for family in families:
@@ -127,6 +152,9 @@ def run(cfg, action, all_files=False, available=False):
         if blockers:
             print('Configuration and input discovery checks passed. Submission blocked.')
             return 1
+        if current in ('submitted','queued','running'):
+            print('Preflight passed. Existing submission will be checked before any new job is submitted.')
+            return 0
         print('Preflight passed with warnings. Review them before submitting.' if warnings else
               'Preflight passed: configuration and input file discovery. Ready to submit.')
         print('Record-level availability and equalization are checked during execution.')
@@ -147,8 +175,8 @@ def run(cfg, action, all_files=False, available=False):
         for family in families:
             inspect_family(cfg,family,directory,all_files=all_files,available=available)
         return
-    out=output_dir(cfg)
-    if out.exists(): raise ValueError(f'Output exists: {out}; use a new name or explicit render of cached results')
+    out=Path(work_output)
+    if out.exists(): raise ValueError(f'Attempt workspace exists: {out}')
     out.mkdir(parents=True)
     (out/'data').mkdir(); (out/'figures').mkdir()
     save_json(out/'resolved.json',cfg)
@@ -173,24 +201,42 @@ def run(cfg, action, all_files=False, available=False):
                 if csv.exists(): raise ValueError(f'Duplicate plot request: {name}')
                 result.to_csv(csv,index=False)
                 entries.append({'name':name,'spec':spec,'meta':meta,'fingerprint':fingerprint(spec,meta)})
-                if action=='run':
-                    from ush.plots.renderers import render
-                    render_start=perf_counter()
-                    render(result,cfg,spec,meta,out/'figures'/f'{name}.png')
-                    rendering+=perf_counter()-render_start
         print(f'  {family} timings: scan {loaded-started:.1f}s; normalize {prepared-loaded:.1f}s; '
               f'aggregate/write {perf_counter()-prepared-rendering:.1f}s; render {rendering:.1f}s',flush=True)
         del data
-    save_json(out/'manifest.json',{'schema_dir':str(directory),'inputs':provenance,'entries':entries,'aggregation_complete':True})
+    save_json(out/'manifest.json',{'schema_dir':str(directory),'inputs':provenance,'entries':entries,'aggregation_complete':True,'aggregation_signature':aggregation_signature(directory)})
+    if not entries:
+        raise ValueError('No plot-ready datasets produced')
+    if action=='run':
+        render_aggregated(out,cfg)
     print(f'SUCCESS: {len(entries)} plot-ready datasets'+(' and figures' if action=='run' else '')+f' in {out}')
+
+
+def render_aggregated(directory,cfg):
+    import pandas as pd
+    from ush.plots.renderers import render
+    manifest=jc.read_json(directory/'manifest.json')
+    started=perf_counter()
+    for entry in manifest['entries']:
+        name=entry['name']
+        render(pd.read_csv(directory/'data'/f'{name}.csv',float_precision='round_trip'),cfg,entry['spec'],
+               entry['meta'],directory/'figures'/f'{name}.png')
+    print(f'  Rendering: {perf_counter()-started:.1f}s')
 
 
 def render_cached(directory, output, overrides=None):
     import pandas as pd
     from ush.plots.renderers import render
     directory=Path(directory); output=Path(output)
-    cfg=json.loads((directory/'resolved.json').read_text())
-    manifest=json.loads((directory/'manifest.json').read_text())
+    if (directory/'jobs/manifest.json').is_file():
+        manifest=jc.read_json(directory/'jobs/manifest.json')
+        generation=directory/manifest['generation']
+        cfg=jc.read_json(generation/'resolved.json')
+        data_dir=generation/'plot_data'
+    else:
+        cfg=jc.read_json(directory/'resolved.json')
+        manifest=jc.read_json(directory/'manifest.json')
+        data_dir=directory/'data'
     from ush.plots.configuration import merge
     changes = yaml.safe_load(Path(overrides).read_text()) if overrides else {}
     if not isinstance(changes,dict) or set(changes)-{'appearance','styles','labels'}:
@@ -202,7 +248,7 @@ def render_cached(directory, output, overrides=None):
     for entry in manifest['entries']:
         spec=entry['spec']
         spec['appearance']=merge(spec['appearance'],changes.get('appearance',{}))
-        render(pd.read_csv(directory/'data'/f'{entry["name"]}.csv'),cfg,spec,entry['meta'],output/f'{entry["name"]}.png')
+        render(pd.read_csv(data_dir/f'{entry["name"]}.csv',float_precision='round_trip'),cfg,spec,entry['meta'],output/f'{entry["name"]}.png')
     save_json(output/'render_overrides.json',changes)
     print(f'SUCCESS: rendered {len(manifest["entries"])} cached datasets in {output}')
 
@@ -240,40 +286,155 @@ def pbs_name(name):
     return full if len(full)<=15 else full[:10]+'_'+hashlib.sha256(full.encode()).hexdigest()[:4]
 
 
-def pbs_settings(cfg):
-    """Shared inexpensive PBS checks for preflight and submission."""
-    if not cfg.get('machine',{}).get('profile'): raise ValueError('plot submit requires machine.profile')
-    machine_path=Path(cfg['machine']['profile']); machine=yaml.safe_load(machine_path.read_text())
-    if machine.get('scheduler')!='pbs': raise ValueError('Only PBS is supported')
-    account=str(machine['account']); queue=str(machine['queue']); memory=str(machine['memory']); walltime=str(machine['walltime'])
-    if not all(re.fullmatch(p,v) for p,v in [(r'[A-Za-z0-9_-]+',account),(r'[A-Za-z0-9_-]+',queue),(r'\d+(gb|mb)',memory.lower()),(r'\d{2}:\d{2}:\d{2}',walltime)]): raise ValueError('Invalid PBS settings')
-    environment=machine.get('environment',{})
-    setup=(machine_path.parent/environment['setup_script']).resolve()
-    if not setup.is_file(): raise ValueError(f'Environment setup script not found: {setup}')
-    return machine_path,machine,account,queue,memory,walltime,setup
+def execution_settings(cfg, require_machine=True):
+    machine_path=cfg.get('machine',{}).get('profile')
+    machine=yaml.safe_load(Path(machine_path).read_text()) if machine_path else {}
+    if not machine_path and require_machine:
+        raise ValueError('plot submit requires machine.profile')
+    resources=resource_settings(machine,cfg.get('resources')) if machine_path else None
+    if not machine_path and cfg.get('resources'):
+        raise ValueError('resources requires machine.profile')
+    scratch=scratch_settings(machine,cfg.get('scratch'),machine_path or Path.cwd()/'machine.yaml',output_dir(cfg).parent)
+    setup=None
+    if machine_path:
+        setup=(Path(machine_path).parent/machine['environment']['setup_script']).resolve()
+        if not setup.is_file(): raise ValueError(f'Environment setup script not found: {setup}')
+    return resources,scratch,machine,setup
 
 
-def submit(cfg, config_path):
-    check_requests(cfg, report=False)
-    machine_path,machine,account,queue,memory,walltime,setup=pbs_settings(cfg)
+def aggregation_signature(directory):
+    import hashlib
+    digest=hashlib.sha256()
+    for source in sorted((ROOT/'ush/plots').glob('*.py')) + [ROOT/'ush/plots/formatting/filenames.py']:
+        digest.update(source.read_bytes())
+    for schema in sorted(Path(directory).glob('met_header_columns_V*.txt')):
+        st=schema.stat()
+        digest.update(f'{schema.name}:{st.st_size}:{st.st_mtime_ns}'.encode())
+    return digest.hexdigest()
+
+
+def reusable_aggregation(cfg, candidate):
+    """Only reuse a completed aggregation with unchanged file membership and metadata."""
+    from ush.plots.ingestion import discover, schema_directory
+    try:
+        manifest=jc.read_json(candidate/'manifest.json')
+        if not manifest.get('aggregation_complete') or not manifest['entries']:
+            return False
+        if Path(manifest['schema_dir']) != schema_directory(cfg.get('runtime',{}).get('schema_dir')):
+            return False
+        if manifest.get('aggregation_signature') != aggregation_signature(manifest['schema_dir']):
+            return False
+        if jc.science(jc.read_json(candidate/'resolved.json')) != jc.science(cfg):
+            return False
+        for family, datasets in manifest['inputs'].items():
+            for ident, files in datasets.items():
+                current=discover(cfg,ident,family)
+                if [str(p) for p in current] != [f['path'] for f in files]:
+                    return False
+                for file in files:
+                    st=Path(file['path']).stat()
+                    if st.st_size!=file['size'] or st.st_mtime_ns!=file['mtime_ns']:
+                        return False
+        return all((candidate/'data'/f'{e["name"]}.csv').stat().st_size for e in manifest['entries'])
+    except (OSError,ValueError,KeyError,TypeError):
+        return False
+
+
+def compute_attempt(cfg, action, destination, previous=None):
+    import shutil
+    destination=Path(destination)
+    if previous and reusable_aggregation(cfg, Path(previous)):
+        previous=Path(previous)
+        destination.mkdir()
+        shutil.copytree(previous/'data',destination/'data')
+        (destination/'figures').mkdir()
+        shutil.copy2(previous/'manifest.json',destination/'manifest.json')
+        save_json(destination/'resolved.json',cfg)
+        print('Reusing completed aggregation from previous attempt.')
+        if action=='run': render_aggregated(destination,cfg)
+    else:
+        run(cfg,action,work_output=destination)
+
+
+def managed_plot(cfg, action, force=False, pbs=False):
+    check_requests(cfg)
+    resources,scratch,machine,setup=execution_settings(cfg,require_machine=pbs)
     out=output_dir(cfg)
-    jobs=out.parent/(out.name+'.submission')
-    for existing in (out,jobs):
-        if existing.exists():
-            raise ValueError(f'Previous run exists: {existing}. Change name in the YAML to rerun safely (e.g. {cfg["name"]}_v2). Do not remove a directory belonging to an active job.')
-    jobs.mkdir(parents=True,exist_ok=False)
-    config=jobs/'resolved.yaml'; config.write_text(yaml.safe_dump(cfg,sort_keys=False))
-    # Execute the immutable resolved request rather than a YAML the user may edit
-    # while the job waits in the queue.
-    environment=machine.get('environment',{})
-    fix=os.path.expandvars(environment.get('fix_root','')); evs=os.getenv('VERIF_REGIONAL_EVS_ROOT',str(ROOT/'evs'))
-    quote=shlex.quote
-    job=jobs/'run.pbs'; log=jobs/'plot.log'
-    if any(c.isspace() for c in str(log)): raise ValueError('PBS log path must not contain whitespace')
-    job.write_text('\n'.join(['#!/usr/bin/env bash',f'#PBS -N {pbs_name(cfg["name"])}',f'#PBS -A {account}',f'#PBS -q {queue}',f'#PBS -l select=1:ncpus=1:ompthreads=1:mem={memory}',f'#PBS -l walltime={walltime}','#PBS -j oe',f'#PBS -o {log}','set -eo pipefail','export OMP_NUM_THREADS=1','export VR_EVS_STEP=plots',f'export VR_EVS_ROOT={quote(evs)}',f'export VR_FIX_ROOT={quote(fix)}',f'source {quote(str(setup))}',f'python -u {quote(str(ROOT/"scripts/plots/run.py"))} run-resolved {quote(str(config))}','']))
-    p=subprocess.run(['qsub','-V',str(job)],text=True,capture_output=True)
-    if p.returncode: raise ValueError(f'qsub failed ({p.returncode}): {p.stderr.strip()}')
-    (jobs/'job_id.txt').write_text(p.stdout); print(f'Submitted {p.stdout.strip()}\nLog: {log}')
+    jobs=out/'jobs'
+    identity=jc.science(cfg)
+    jc.experiment(out,'plot',identity)
+    effective=dict(cfg,scratch=scratch)
+    if resources: effective['resources']=resources
+    if jobs.is_dir() and (jobs/'status.json').is_file():
+        with jc.lock(jobs):
+            current=jc.refresh(jobs)
+    else:
+        current='not_submitted'
+    if not jc.eligible(current,force):
+        print(f'{cfg["name"]}: {current}; skipping. '+('Use --force to recompute or plot render for cached data.' if current=='completed' else 'Use plot status to check progress.'))
+        return int(current in ('unknown','submitting'))
+    from ush.plots.configuration import family_models
+    from ush.plots.ingestion import discover
+    for family in {p['family'] for p in cfg['plots']}:
+        for ident in family_models(cfg,family):
+            discover(cfg,ident,family)
+    jc.experiment(out,'plot',identity,effective)
+    with jc.lock(jobs):
+        prior=jc.status_record(jobs)
+        value,current=jc.reserve(jobs,scratch['root'],Path(out.name)/'plot',force=force)
+        if value is None:
+            print(f'{cfg["name"]}: {current}; skipping.')
+            return 0
+        folder=jobs/'attempts'/value['attempt']
+        config=folder/'configuration.yaml'
+        jc.atomic_yaml(config,effective)
+        destination=Path(value['scratch'])/'plot-result'
+        previous=None
+        if not force and current in ('failed','interrupted') and prior.get('scratch'):
+            previous=str(Path(prior['scratch'])/'plot-result')
+        info=dict(kind='plot',jobs=str(jobs),output=str(out),attempt=value['attempt'],
+                  scratch=value['scratch'],keep_on_success=scratch['keep_on_success'],action=action)
+        try:
+            if pbs:
+                job=folder/'run.pbs'
+                env=machine.get('environment',{})
+                fix=os.path.expandvars(env.get('fix_root',''))
+                evs=os.getenv('VERIF_REGIONAL_EVS_ROOT',str(ROOT/'evs'))
+                quote=shlex.quote
+                args=[str(ROOT/'scripts/plots/run.py'),'compute-resolved',str(config),action,str(destination),previous or '']
+                command='set -eo pipefail; source "$1"; shift; exec python -u "$@"'
+                info['command']=['bash','-c',command,'vr-plot',str(setup),*args]
+                jc.atomic_json(folder/'attempt.json',info)
+                job.write_text('\n'.join(pbs_directives(resources,pbs_name(cfg['name']),folder/'run.log')+[
+                    'set -euo pipefail',f'export OMP_NUM_THREADS={resources["threads"]}',
+                    'export VR_EVS_STEP=plots',f'export VR_EVS_ROOT={quote(evs)}',
+                    f'export VR_FIX_ROOT={quote(fix)}',
+                    f'{quote(sys.executable)} {quote(str(ROOT/"scripts/run_attempt.py"))} {quote(str(folder/"attempt.json"))}','']))
+                jc.submit(jobs,value['attempt'],job)
+                return 0
+            jc.atomic_json(folder/'attempt.json',info)
+        except BaseException as exc:
+            if jc.status_record(jobs)['state']=='staged':
+                jc.record(jobs,value,state='failed',error=str(exc))
+            raise
+    from contextlib import redirect_stdout, redirect_stderr
+    class Tee:
+        def __init__(self, stream, log):
+            self.stream,self.log=stream,log
+        def write(self,text):
+            self.log.write(text)
+            return self.stream.write(text)
+        def flush(self):
+            self.log.flush()
+            self.stream.flush()
+    with (folder/'run.log').open('a') as log:
+        with redirect_stdout(Tee(sys.stdout,log)), redirect_stderr(Tee(sys.stderr,log)):
+            execute_attempt(info,callback=lambda:compute_attempt(cfg,action,destination,previous))
+    return 0
+
+
+def submit(cfg, config_path, force=False):
+    return managed_plot(cfg,'run',force=force,pbs=True)
 
 
 def main(argv=None):
@@ -281,12 +442,18 @@ def main(argv=None):
     if len(argv) in (3,4) and argv[0]=='inspect-resolved':
         try:
             run(yaml.safe_load(Path(argv[1]).read_text()),'inspect',all_files=argv[2]=='1',available=len(argv)==4 and argv[3]=='1'); return 0
-        except (ValueError,KeyError,OSError,ImportError,TypeError) as exc:
+        except (ValueError,KeyError,OSError,ImportError,TypeError,RuntimeError,subprocess.SubprocessError) as exc:
+            print(f'ERROR: {exc}',file=sys.stderr); return 1
+    if len(argv)==5 and argv[0]=='compute-resolved':
+        try:
+            compute_attempt(yaml.safe_load(Path(argv[1]).read_text()),argv[2],argv[3],argv[4] or None)
+            return 0
+        except (ValueError,KeyError,OSError,ImportError,TypeError,RuntimeError) as exc:
             print(f'ERROR: {exc}',file=sys.stderr); return 1
     if len(argv)==2 and argv[0]=='run-resolved':
         try:
             run(yaml.safe_load(Path(argv[1]).read_text()),'run'); return 0
-        except (ValueError,KeyError,OSError,ImportError,TypeError) as exc:
+        except (ValueError,KeyError,OSError,ImportError,TypeError,RuntimeError,subprocess.SubprocessError) as exc:
             print(f'ERROR: {exc}',file=sys.stderr); return 1
     parser=argparse.ArgumentParser(description='Generate regional verification plots from existing MET STAT files.',
         formatter_class=argparse.RawDescriptionHelpFormatter,epilog="""Discover settings and supported values (no input data needed):
@@ -303,18 +470,21 @@ Check or run an experiment (target = YAML path):
   plot inspect REQUEST.yaml             sampled metadata matching your request (except thresholds)
   plot plan REQUEST.yaml                check settings and discover files (no STAT scan)
   plot resolve REQUEST.yaml             show inherited settings
-  plot submit REQUEST.yaml              submit a PBS job
+  plot submit REQUEST.yaml              submit or resume a PBS job
+  plot status REQUEST.yaml              check job status
   plot run REQUEST.yaml                 execute locally in the MET environment
   plot aggregate REQUEST.yaml           create plot-ready CSVs only
   plot render RUN_DIRECTORY             redraw cached data; target is a completed run directory
 
 Start with list settings and list variables, then inspect or plan.
 See scripts/plots/README.md for examples.""")
-    parser.add_argument('action',choices=['list','describe','resolve','plan','inspect','aggregate','run','render','submit'])
+    parser.add_argument('action',choices=['list','describe','resolve','plan','inspect','aggregate','run','render','submit','status'])
     parser.add_argument('target',nargs='?',help='List topic, plot type/family for describe, YAML path, or completed run directory for render'); parser.add_argument('--output',help='New directory for cached rendering'); parser.add_argument('--style-overrides',help='YAML with appearance, styles or labels for cached rendering')
     parser.add_argument('--all-files',action='store_true',help='For plot inspect: scan every file rather than sampling first/middle/last per dataset')
     parser.add_argument('--available',action='store_true',help='For inspect: show available field/level/observation/interpolation combinations in discovered files, ignoring record filters')
+    parser.add_argument('--force',action='store_true',help='Recompute a completed request (run, aggregate, submit, plan)')
     args=parser.parse_args(argv)
+    if args.force and args.action not in ('run','aggregate','submit','plan'): parser.error('--force applies to run, aggregate, submit and plan')
     if args.available and args.action!='inspect': parser.error('--available is only for inspect')
     try:
         if args.action=='list':
@@ -360,7 +530,7 @@ Each plot:
   neighborhood_units      gridpoints or km; km needs grid_spacing_km
   overrides               models, selection, dates, processing, appearance
 
-Other settings: output.root, machine.profile, processing, appearance,
+Other settings: output.root, machine.profile, resources, scratch, processing, appearance,
   runtime.schema_dir, presets, dataset_defaults, dataset_definitions.
   Model options include source (evs, verif_regional, custom), root, files, use_name, label, init_shift_hours.
   Vector wind: UGRD_VGRD (RAOB) or UGRD_VGRD10m (METAR), VL1L2.
@@ -411,10 +581,10 @@ Use plot inspect REQUEST.yaml --available to see the actual headers."""); return
             render_cached(args.target,args.output or str(Path(args.target)/'rerendered'),args.style_overrides); return 0
         cfg=resolve(args.target)
         if args.action=='resolve': print(yaml.safe_dump(cfg,sort_keys=False))
-        elif args.action=='submit': submit(cfg,args.target)
-        else: return run(cfg,args.action,all_files=args.all_files,available=args.available) or 0
+        elif args.action=='submit': return submit(cfg,args.target,force=args.force)
+        else: return run(cfg,args.action,all_files=args.all_files,available=args.available,force=args.force) or 0
         return 0
-    except (ValueError,KeyError,OSError,ImportError,TypeError) as exc:
+    except (ValueError,KeyError,OSError,ImportError,TypeError,RuntimeError,subprocess.SubprocessError) as exc:
         print(f'ERROR: {exc}',file=sys.stderr); return 1
 
 if __name__=='__main__': raise SystemExit(main())

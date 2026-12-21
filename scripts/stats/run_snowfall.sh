@@ -49,7 +49,7 @@ export NET=evs COMPONENT=cam STEP=stats RUN=atmos VERIF_CASE=snowfall VERIF_TYPE
 export vhr="$VHOUR" FHR="$(printf '%02d' "$VR_FHR")" ACC="$(printf '%02d' "$VR_ACC")"
 export DATA="$VR_RUN_DIR/work" COMOUTsmall="$VR_RUN_DIR/comout"
 export MET_PLUS_CONF="$PARMevs/metplus_config/stats/cam/snowfall"
-export OMP_NUM_THREADS=1
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 case "$VR_MODEL" in
     rrfs|rrfsmem) export COMINrrfs="$VR_FCST_ROOT" ;;
     hrrr) export COMINhrrr="$VR_FCST_ROOT" ;;

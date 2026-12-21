@@ -3,10 +3,17 @@
 name: WCOSS2
 
 scheduler: pbs
-account: RRFS-DEV
-queue: dev
-memory: 100gb
-walltime: '02:00:00'
+resources:
+  account: RRFS-DEV
+  queue: dev
+  memory: 100gb
+  walltime: '02:00:00'
+  cpus: 1
+  threads: 1
+
+scratch:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional-work
+  keep_on_success: false
 
 environment:
   setup_script: wcoss2_env.sh

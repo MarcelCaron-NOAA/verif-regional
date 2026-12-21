@@ -40,9 +40,10 @@ from ush.stats.snowfall_tasks import snowfall_request, build_snowfall_task, show
 from ush.stats.radar_tasks import radar_request, build_radar_task, show_radar_plan, stage_radar_task
 from ush.stats.severe_tasks import severe_request, build_severe_task, show_severe_plan, stage_severe_task
 from ush.task_planner import check_forecast_paths, requested_hours, requested_cases
-from ush.task_state import ensure_safe_run, record_submission
+from ush import job_control as jc
+from ush.job_config import resource_settings, scratch_settings, describe_resources, pbs_directives
 from ush.configuration import read_yaml
-from ush.stats.configuration import resolve as resolve_verification, apply_machine, set_run_layout
+from ush.stats.configuration import resolve as resolve_verification, apply_machine
 from scripts.stats.prepared_cache import prepared_root
 
 MODEL_TEMPLATE = (
@@ -598,13 +599,13 @@ def show_plan(s: dict, check_field: bool = False):
         print(f"Source ({label}):  {product['source']}")
         print(
             f"Staging ({label}): "
-            f"{s['run_dir']}/input/{product['evs_relative']}"
+            f"(attempt scratch)/input/{product['evs_relative']}"
         )
     print(f"EVS:      {s['evs_root']}")
     print(f"Machine:  {s['machine'].get('name', 'unknown')}")
     print(f"Env:      {s['env_setup']}")
     print(f"Fix:      {s['fix_root']}")
-    print(f"Output:   {s['run_dir']}/work/grid2obs/METplus_output/")
+    print(f"Output:   {s['run_dir']}")
     subset = "ADPUPA" if s["obs_type"] == "raob" else "ADPSFC"
     print(
         f"Steps:    stage symlinks > preprocess {subset} "
@@ -755,55 +756,64 @@ def job_details(s: dict):
     return job_name, log_file
 
 
-def write_job(s: dict, manifest_path: Path):
-    m = s['machine']
-    if m.get('scheduler') != 'pbs':
-        raise ValueError('Only PBS supported by this POC')
-    account = str(m.get('account', ''))
-    queue = str(m.get('queue', 'dev'))
-    memory = str(m.get('memory', '100gb'))
-    walltime = str(m.get('walltime', '01:00:00'))
-    if not re.fullmatch(r'[A-Za-z0-9_-]+', account) or account.startswith('YOUR'):
-        raise ValueError('Set a valid PBS account in parm/machines/wcoss2.yaml')
-    if not re.fullmatch(r'[A-Za-z0-9_-]+', queue):
-        raise ValueError('Unexpected PBS queue')
-    if not re.fullmatch(r'\d+(gb|mb)', memory, re.I):
-        raise ValueError('memory must be e.g. 100gb')
-    if not re.fullmatch(r'\d{2}:\d{2}:\d{2}', walltime):
-        raise ValueError('walltime must be HH:MM:SS')
-    run = Path(s['run_dir'])
-    job_name, log_file = job_details(s)
+def write_job(s, manifest_path, info, folder):
     runner = {
-        "precip": "run_precip.sh",
-        "snowfall": "run_snowfall.sh",
-        "radar": "run_radar.sh",
-        "severe": "run_severe.sh",
+        "precip": "run_precip.sh", "snowfall": "run_snowfall.sh",
+        "radar": "run_radar.sh", "severe": "run_severe.sh",
     }.get(s.get("verification_case"), "run_grid2obs.sh")
-    command = REPO / "scripts" / "stats" / runner
-    lines = [
-        '#!/usr/bin/env bash',
-        f'#PBS -N {job_name}',
-        f'#PBS -A {account}',
-        f'#PBS -q {queue}',
-        f'#PBS -l select=1:ncpus=1:ompthreads=1:mem={memory}',
-        f'#PBS -l walltime={walltime}',
-        '#PBS -j oe',
-        f'#PBS -o {log_file}',
-        '',
+    job_name, _ = job_details(s)
+    info['command'] = ['bash', str(REPO/'scripts/stats'/runner), str(manifest_path)]
+    job = folder/'run.pbs'
+    record = folder/'attempt.json'
+    jc.atomic_json(record, info)
+    r = s['resources']
+    lines = pbs_directives(r, job_name, folder/'run.log') + [
         'set -euo pipefail',
-        'export OMP_NUM_THREADS=1',
+        f'export OMP_NUM_THREADS={r["threads"]}',
         f'export VR_EVS_ROOT={shlex.quote(s["evs_root"])}',
         f'export VR_ENV_SETUP={shlex.quote(s["env_setup"])}',
         f'export VR_FIX_ROOT={shlex.quote(s["fix_root"])}',
-        f'export VR_MACHINE={shlex.quote(str(m["name"]))}',
-        f'bash {shlex.quote(str(command))} {shlex.quote(str(manifest_path))}',
+        f'export VR_MACHINE={shlex.quote(str(s["machine"]["name"]))}',
+        f'{shlex.quote(sys.executable)} {shlex.quote(str(REPO/"scripts/run_attempt.py"))} {shlex.quote(str(record))}',
         '',
     ]
-    job = run / 'jobs' / 'run.pbs'
     job.write_text('\n'.join(lines))
     job.chmod(0o750)
     print(f'Created PBS job: {job}')
     return job
+
+
+def managed_layout(task, cfg):
+    """Keep the EVS staging layout inside scratch; expose published task output."""
+    legacy = Path(task['run_dir'])
+    name, model = cfg['experiment']['name'], task['forecast_id']
+    case = legacy.name[len(name)+1:] if legacy.name.startswith(name+'_') else legacy.name
+    out = Path(cfg['output']['root'])/name
+    task.update(output_dir=str(out), case=case, job_dir=str(out/'jobs'/model/case),
+                legacy_dirs=[str(legacy),str(out/model/case)],
+                run_dir=str(out/'stats'/model/case))
+    return task
+
+
+def stage_attempt(task, stage_fn, value, config, write=True):
+    jobs = Path(task['job_dir'])
+    folder = jobs/'attempts'/value['attempt']
+    work = Path(value['scratch'])
+    child = dict(task, run_dir=str(work))
+    if task.get('outlooks'):
+        child['spcotlk_root'] = str(work/'input/outlooks')
+    info = dict(kind='stats', jobs=str(jobs), output=task['output_dir'],
+                case=task['case'], model=task['forecast_id'], attempt=value['attempt'],
+                scratch=str(work), keep_on_success=task['scratch']['keep_on_success'])
+    try:
+        manifest = stage_fn(child)
+        jc.atomic_json(folder/'manifest.json', jc.read_json(manifest))
+        jc.atomic_yaml(folder/'configuration.yaml', config)
+        if write:
+            return write_job(child, manifest, info, folder)
+    except BaseException as error:
+        jc.record(jobs,value,state='failed',error=str(error))
+        raise
 
 
 def plan_tasks(cfg, canonical, config_path, args, machine, machine_path):
@@ -821,7 +831,7 @@ def plan_tasks(cfg, canonical, config_path, args, machine, machine_path):
                 task=spec(config_path,args.evs_root,fhr_override=hour,
                           init_date_override=init_date,cycle_override=cycle,
                           obs_type_override=obs_type,context=context)
-                if canonical: set_run_layout(task,cfg)
+                managed_layout(task,cfg)
                 needs.extend(requirements(task,cfg))
                 needs.extend(forecast_requirements(task,cfg))
                 prepared.append((task,show_plan,stage))
@@ -846,8 +856,8 @@ def plan_tasks(cfg, canonical, config_path, args, machine, machine_path):
                             env_setup=environment_path('setup_script'),fix_root=environment_path('fix_root'),
                             variables=task.get('variables',['APCP']),observation_mapping=False,
                             prepared_cache=prepared_root(cfg))
-                if canonical: set_run_layout(task,cfg)
                 resolve_task(task,cfg.get('observations',{}))
+                managed_layout(task,cfg)
                 needs.extend(requirements(task,cfg))
                 needs.extend(forecast_requirements(task,cfg))
                 prepared.append((task,show,stage_fn))
@@ -857,6 +867,28 @@ def plan_tasks(cfg, canonical, config_path, args, machine, machine_path):
 def execute_requests(args, config_path, raw):
     """Preflight the entire request; prepare all jobs before issuing qsub."""
     configs=resolve_verification(config_path,raw,args.command)
+    if args.command=='status':
+        cfg=configs[0][0]
+        out=Path(cfg['output']['root'])/cfg['experiment']['name']
+        jobs=out/'jobs'
+        inventory=jobs/'tasks.json'
+        if not inventory.is_file():
+            print(f'{out.name}: no tracked verification tasks (use stats plan or submit)')
+            return 0
+        from collections import Counter
+        counts=Counter()
+        for relative in jc.read_json(inventory):
+            task_jobs=jobs/relative
+            if (task_jobs/'status.json').is_file():
+                with jc.lock(task_jobs):
+                    current=jc.refresh(task_jobs)
+                    value=jc.status_record(task_jobs)
+            else:
+                current,value='not_submitted',{}
+            counts[current]+=1
+            print(f'{relative}: {current}'+(f' (PBS {value["job_id"]})' if value.get('job_id') else ''))
+        print('Task status: '+', '.join(f'{k}={v}' for k,v in sorted(counts.items())))
+        return 0
     all_tasks,all_needs=[],[]
     machine_path=expand(configs[0][0]['machine']['profile'],config_path.parent)
     machine=read_yaml(machine_path)
@@ -875,64 +907,88 @@ def execute_requests(args, config_path, raw):
     if args.command=='fetch':
         return fetch(args,configs[0][0],machine,all_needs)
     if not all_tasks: raise ValueError('No verification tasks selected')
-    if args.command=='submit' and not 1<=len(all_tasks)<=args.max_submit:
-        raise ValueError(f'Experiment contains {len(all_tasks)} tasks, exceeding --max-submit={args.max_submit}')
+    resources = resource_settings(machine, raw.get('resources'))
+    scratch = scratch_settings(machine, configs[0][0].get('scratch'), machine_path, configs[0][0]['output']['root'])
+    out = Path(all_tasks[0][0]['output_dir'])
+    effective = dict(raw, resources=resources, scratch=scratch,
+                     machine={'profile':str(machine_path)}, output={'root':str(out.parent)})
+    effective['resolved_models']={cfg.get('model',cfg.get('forecast',{})).get('id',cfg['experiment'].get('model','model')): cfg for cfg,_ in configs}
+    identity = [jc.science(cfg) for cfg,_ in configs]
+    identity = json.loads(json.dumps(identity, default=str))
+    first=all_tasks[0][0]
+    from ush.task_state import _evs_revision
+    evs=Path(first['evs_root'])
+    identity.append({'evs_root':str(evs),'evs_revision':_evs_revision(evs) if (evs/'.git').exists() else None,
+                     'env_setup':first.get('env_setup'),'fix_root':first.get('fix_root')})
+    for task,_,_ in all_tasks:
+        task.update(resources=resources, scratch=scratch)
+        if any(Path(p).exists() for p in task['legacy_dirs']):
+            raise ValueError(f'Prior legacy verification output exists for {task["case"]}. Use a new experiment name.')
+    jc.experiment(out,'stats',identity)
+    print(f'Resources: {describe_resources(resources)}\nScratch: {scratch["root"]} (keep on success: {scratch["keep_on_success"]})')
     if args.command=='plan' and all_needs:
-        print('Archive inputs may be needed. Use fetch CONFIG.yaml for an offline preview.')
+        print('Archive inputs may be needed. Use stats fetch CONFIG.yaml for an offline preview.')
     failed=False
-    skipped=0
     ready=[]
     inventories={}
+    from collections import Counter
+    counts=Counter()
     for task,show,stage_fn in all_tasks:
-        print(f"\n{'=' * 50}")
-        print(f"Model {task['forecast_id']} / Init {task['init_date']} {task['cycle']}Z / "
-              f"F{task['fhr']:03d} / {'SSPF' if task.get('severe_products')==[] else task['obs_type'].upper()}")
-        print('='*50)
+        jobs=Path(task['job_dir'])
+        if args.command!='plan' and (jobs/'status.json').is_file():
+            with jc.lock(jobs):
+                current=jc.refresh(jobs)
+        else:
+            current=jc.state(jobs)
+        counts[current]+=1
+        label=f'{task["forecast_id"]}/{task["case"]}'
+        force=args.force
+        if not jc.eligible(current,force):
+            print(f'{label}: {current}; '+('review status before resubmitting' if current in ('unknown','submitting') else 'skipping'))
+            if current in ('unknown','submitting'): print('  WARNING: not submitting this uncertain task.')
+            continue
+        print(f"\n{'='*50}\n{label}: {current}"+(' (retry)' if current in ('failed','interrupted') else '')+f"\n{'='*50}")
         grid=show is show_plan
         if grid:
             problems=show(task,check_field=args.check_fields)
         else:
             if args.check_fields: task['field_issues']=check_gridded_fields(task,inventories)
-            if task.get('prepared_cache') and task['verification_case'] in ('precip','radar','severe'):
-                print(f"Prepared observations: reuse from {task['prepared_cache']}")
             problems=show(task)
         if problems:
-            # Retain the historical grid2obs skip-on-missing-input behavior for
-            # legacy multi-case requests only. New requests require full preflight.
-            missing=grid and (not Path(task['source']).is_file() or not task['obs_file']
-                             or not Path(task['obs_file']).is_file() or not Path(task['obs_file']).stat().st_size)
-            if args.command!='plan' and not configs[0][1] and len(all_tasks)>1 and missing:
-                print(f"SKIPPED F{task['fhr']:03d}: missing input")
-                skipped+=1
-                continue
             failed=True
-            continue
-        if args.command!='plan':
-            ensure_safe_run(task)
+        else:
             ready.append((task,stage_fn))
+    print('\nTask status: '+', '.join(f'{k}={v}' for k,v in sorted(counts.items())))
     if args.command=='plan':
+        print(f'{len(ready)} tasks ready for submission or staging.')
         return int(failed)
     if failed:
-        raise RuntimeError('Verification preflight failed; no jobs submitted')
-    jobs=[]
+        raise RuntimeError('Verification preflight failed; no new jobs submitted')
+    if args.command=='submit' and len(ready)>args.max_submit:
+        raise ValueError(f'{len(ready)} tasks require submission, exceeding --max-submit={args.max_submit}')
+    if not ready:
+        print('No new jobs needed.')
+        return 0
+    jc.experiment(out,'stats',identity,effective)
+    jc.atomic_json(out/'jobs/tasks.json',[str(Path(t['job_dir']).relative_to(out/'jobs')) for t,_,_ in all_tasks])
+    staged=[]
+    # Stage all selected tasks first, as before; no PBS calls on input/staging failure.
     for task,stage_fn in ready:
-        manifest=stage_fn(task)
-        if args.command in ('write-job','submit'):
-            jobs.append((task,write_job(task,manifest)))
+        jobs=Path(task['job_dir'])
+        with jc.lock(jobs):
+            value,current=jc.reserve(jobs,scratch['root'],Path(out.name)/task['forecast_id']/task['case'],force=args.force)
+            if value is None:
+                print(f'{task["case"]}: {current}; skipping')
+                continue
+            job=stage_attempt(task,stage_fn,value,effective,write=args.command!='stage')
+            staged.append((jobs,value['attempt'],job))
     if args.command=='submit':
-        for task,job in jobs:
-            result=subprocess.run(['qsub','-V',str(job)],check=True,capture_output=True,text=True)
-            job_id=result.stdout.strip()
-            job_name,log_file=job_details(task)
-            print(f"\nPBS job submitted\n  Job ID:   {job_id}\n  Job name: {job_name}\n  Log:      {log_file}")
-            try:
-                submission=record_submission(task,job_id,job_name,log_file)
-            except OSError as exc:
-                raise RuntimeError(f"PBS job {job_id} WAS submitted, but its submission record could not be written: {exc}. Check PBS before resubmitting.") from exc
-            print(f"  Submission: {submission}")
+        for jobs,attempt,job in staged:
+            with jc.lock(jobs):
+                jc.submit(jobs,attempt,job)
     label={'stage':'staged','write-job':'job_written','submit':'submitted'}[args.command]
-    print(f"\nSummary: {len(ready)} {label}, {skipped} skipped, submission/planning errors=no")
-    return int(not ready)
+    print(f'Summary: {len(staged)} {label}, {len(all_tasks)-len(staged)} skipped')
+    return 0
 
 
 def main(argv=None):
@@ -940,11 +996,15 @@ def main(argv=None):
     if argv and argv[0] == 'plot':
         from scripts.plots.run import main as plot_main
         return plot_main(argv[1:])
-    if argv and argv[0]=='stats': argv=argv[1:]
-    parser = argparse.ArgumentParser(description=__doc__, epilog="For independent plotting: driver.py plot --help")
+    explicit=bool(argv and argv[0]=='stats')
+    if explicit: argv=argv[1:]
+    if not explicit and (not argv or argv==['--help'] or argv==['-h']):
+        print('Regional verification and plotting\n  driver.py stats --help   verification, archive retrieval and job status\n  driver.py plot --help    plotting, inspection and job status\nLegacy verification commands without stats remain supported.')
+        return 0
+    parser = argparse.ArgumentParser(prog='driver.py stats',description=__doc__, epilog="For independent plotting: driver.py plot --help")
     parser.add_argument(
         'command',
-        choices=['plan', 'stage', 'write-job', 'submit', 'list-variables', 'list-settings', 'fetch']
+        choices=['plan', 'stage', 'write-job', 'submit', 'status', 'list-variables', 'list-settings', 'fetch']
     )
     parser.add_argument('config', type=Path, nargs='?')
     parser.add_argument('--model', default='rrfs')
@@ -960,15 +1020,19 @@ def main(argv=None):
         default=12,
         help="Maximum PBS jobs to submit in one invocation default: 12)",
     )
+    parser.add_argument('--force',action='store_true',help='Recompute previously completed tasks (plan, write-job, submit)')
     transfer = parser.add_mutually_exclusive_group()
     transfer.add_argument('--pbs', action='store_true', help='fetch: submit one archive transfer job')
     transfer.add_argument('--execute', action='store_true', help='fetch: run on a transfer node')
     args = parser.parse_args(argv)
+    if args.force and args.command not in ('plan','write-job','submit'):
+        parser.error('--force applies to plan, write-job and submit')
+    if args.max_submit<1: parser.error('--max-submit must be positive')
     if args.command != 'fetch' and (args.pbs or args.execute):
         parser.error('--pbs and --execute apply only to fetch')
     try:
         if args.command == 'list-settings':
-            print('Verification request:\n  name                     request/output name\n  models                   list of operational IDs, or mapping of custom names\n    verification_profile   rrfs, rrfsmem, hrrr (custom IDs need a profile)\n    member                 member number for rrfsmem\n    input                  per-model forecast root/template(s)\n    overrides              dates and selection\n  dates                    by: init or valid; start/end or days\n  selection                domain (default conus), init_hours, valid_hours,\n                           forecast_hours (list, range or by-hour schedule)\n  verification             one family: grid2obs, precip, snowfall, radar, severe\n  input                    common forecast root, template or templates\n  observations             prepbufr, ccpa, mrms, nohrsc, spc; optional EVS prep/cache\n  output.root              output directory\n  machine.profile          machine configuration YAML\n  archive                  root; forecasts: true only for operational data\nSee parm/examples/configuration/ and scripts/stats/configuration.md.\nFor plotting: driver.py plot list settings')
+            print('Verification request:\n  name                     request/output name\n  models                   list of operational IDs, or mapping of custom names\n    verification_profile   rrfs, rrfsmem, hrrr (custom IDs need a profile)\n    member                 member number for rrfsmem\n    input                  per-model forecast root/template(s)\n    overrides              dates and selection\n  dates                    by: init or valid; start/end or days\n  selection                domain (default conus), init_hours, valid_hours,\n                           forecast_hours (list, range or by-hour schedule)\n  verification             one family: grid2obs, precip, snowfall, radar, severe\n  input                    common forecast root, template or templates\n  observations             prepbufr, ccpa, mrms, nohrsc, spc; optional EVS prep/cache\n  output.root              output directory\n  machine.profile          machine configuration YAML\n  resources                account, queue, memory, walltime, cpus, threads\n  scratch                  root, keep_on_success\n  archive                  root; forecasts: true only for operational data\nSee parm/examples/configuration/ and scripts/stats/configuration.md.\nFor plotting: driver.py plot list settings')
             return 0
         if args.command == 'list-variables':
             evs_root = expand(

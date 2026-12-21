@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Run an isolated task and publish only validated final artifacts."""
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from ush import job_control as jc
+
+
+def has_stat_records(path):
+    with path.open() as stream:
+        return any(line.strip() and not line.lstrip().startswith('VERSION') for line in stream)
+
+
+def publish_stats(info):
+    work = Path(info['scratch'])
+    out = Path(info['output'])
+    task = jc.read_json(work/'manifest.json')
+    stat_files = sorted(p for p in (work/'work').rglob('*.stat') if p.is_file())
+    products = []
+    if task.get('verification_case') == 'severe' and not task.get('severe_products'):
+        products = sorted((work/'work/sspf').rglob('*.nc'))
+        if not products:
+            raise RuntimeError('No SSPF product to publish')
+    elif not stat_files or not all(has_stat_records(p) for p in stat_files):
+        raise RuntimeError('No STAT records (or header-only STAT output); refusing publication')
+    # Preserve subdirectories only when basenames would collide.
+    unique = len({p.name for p in stat_files}) == len(stat_files)
+    stats = [(p, Path('stats')/(p.name if unique else p.relative_to(work/'work'))) for p in stat_files]
+    prods = [(p, Path('products')/p.relative_to(work/'work/sspf')) for p in products]
+    dest = jc.publish_generation(out, Path('stats')/info['model']/info['case']/info['attempt'], stats+prods)
+    if stats:
+        jc.link_output(out/'stats'/info['model']/info['case'], dest/'stats')
+    if prods:
+        jc.link_output(out/'products'/info['model']/info['case'], dest/'products')
+    task.update(attempt=info['attempt'],
+                published_stats=[str((dest/n).relative_to(out)) for _,n in stats],
+                published_products=[str((dest/n).relative_to(out)) for _,n in prods],
+                published_at=jc.now())
+    cache_log=work/'work/prepared_observations.jsonl'
+    if cache_log.is_file():
+        shutil.copy2(cache_log,Path(info['jobs'])/'attempts'/info['attempt']/'prepared_observations.jsonl')
+    jc.atomic_json(Path(info['jobs'])/'manifest.json', task)
+    print(f'Published {len(stats)} STAT files and {len(prods)} products in {out}')
+
+
+def publish_plot(info):
+    work = Path(info['scratch'])/'plot-result'
+    out = Path(info['output'])
+    manifest = jc.read_json(work/'manifest.json')
+    if not manifest.get('aggregation_complete') or not manifest.get('entries'):
+        raise RuntimeError('Aggregation did not complete')
+    files = []
+    for entry in manifest['entries']:
+        name = entry['name']
+        files.append((work/'data'/f'{name}.csv',Path('plot_data')/f'{name}.csv'))
+        if info['action']=='run':
+            files.append((work/'figures'/f'{name}.png',Path('plots')/f'{name}.png'))
+    files.append((work/'resolved.json',Path('resolved.json')))
+    dest = jc.publish_generation(out, Path('plot')/info['attempt'], files)
+    jc.link_output(out/'plot_data', dest/'plot_data')
+    if info['action']=='run':
+        jc.link_output(out/'plots', dest/'plots')
+    # An aggregate-only forced run must not leave old figures appearing current.
+    elif (out/'plots').is_symlink():
+        (out/'plots').unlink()
+    manifest.update(attempt=info['attempt'], generation=str(dest.relative_to(out)),
+                    rendered=info['action']=='run', published_at=jc.now())
+    jc.atomic_json(Path(info['jobs'])/'manifest.json', manifest)
+    print(f'Published {len(manifest["entries"])} plot datasets in {out}')
+
+
+def execute(info, callback=None):
+    jobs = Path(info['jobs'])
+    attempt = info['attempt']
+    value = jc.start(jobs, attempt)
+    try:
+        if not Path(info['scratch']).is_dir():
+            raise RuntimeError('Scratch directory is missing; submit again to create a new attempt')
+        if callback is None:
+            subprocess.run(info['command'], check=True)
+        else:
+            callback()
+        if info['kind']=='stats':
+            publish_stats(info)
+        else:
+            publish_plot(info)
+    except BaseException as error:
+        jc.finish(jobs, attempt, False, str(error))
+        print(f'ERROR: attempt {attempt} failed; scratch retained at {info["scratch"]}',file=sys.stderr)
+        raise
+    jc.finish(jobs, attempt, True)
+    jc.clean_scratch(value, info['keep_on_success'])
+
+
+if __name__ == '__main__':
+    try:
+        execute(jc.read_json(sys.argv[1]))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        print(f'ERROR: {exc}', file=sys.stderr)
+        sys.exit(1)

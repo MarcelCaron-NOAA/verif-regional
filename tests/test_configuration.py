@@ -79,7 +79,7 @@ class ConfigurationTests(unittest.TestCase):
             plot['overrides']={'selection':{'forecast_hours':plot.pop('forecast_hours')}}
         canonical=plot_resolve(self.write('canonical.yaml',new))
         with redirect_stdout(StringIO()):run(canonical,'aggregate')
-        one=self.root/'output/test/data'; two=self.root/'output/canonical/data'
+        one=self.root/'output/test/plot_data'; two=self.root/'output/canonical/plot_data'
         self.assertEqual(len(list(one.glob('*.csv'))),8)
         self.assertEqual({p.name:p.read_bytes() for p in one.glob('*.csv')},
                          {p.name:p.read_bytes() for p in two.glob('*.csv')})
@@ -121,15 +121,15 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(set(zip(filtered.INIT_HOUR,filtered.LEAD_HOURS)),{(0,24),(12,12)})
         with redirect_stdout(StringIO()):run(cfg,'run')
         out=self.root/'output/mixed'
-        entries=json.loads((out/'manifest.json').read_text())['entries']
+        entries=json.loads((out/'jobs/manifest.json').read_text())['entries']
         self.assertEqual(len(entries),2)
         entry=entries[0]
         self.assertIn('byinit',entry['name'])
         self.assertIn('vary by init cycle',title(cfg,entry['spec'],entry['meta']))
-        result=pd.read_csv(out/'data'/f'{entry["name"]}.csv')
+        result=pd.read_csv(out/'plot_data'/f'{entry["name"]}.csv')
         self.assertEqual(set(result.DATASET_ID),{'control','native'})
         self.assertEqual(set(result.X),{12,24})
-        self.assertEqual(len(list((out/'figures').glob('*.png'))),2)
+        self.assertEqual(len(list((out/'plots').glob('*.png'))),2)
 
     def test_native_ambiguous_and_unused_settings(self):
         p=fixture(self.root);raw=read_yaml(p)
@@ -184,11 +184,42 @@ class ConfigurationTests(unittest.TestCase):
                 qsub.assert_not_called()
                 f.write_bytes(b'GRIB')
             self.assertEqual(driver.main(['stats','write-job',str(p)]),0)
-        manifests=sorted((self.root/'stats/comparison').glob('*/*/manifest.json'))
+        manifests=sorted((self.root/'stats/comparison').glob('jobs/*/*/attempts/001/manifest.json'))
         self.assertEqual(len(manifests),3)
         self.assertEqual({(json.loads(m.read_text())['forecast_id'],json.loads(m.read_text())['fhr']) for m in manifests},
                          {('rrfs_ctl',6),('rrfs_ctl',12),('rrfs_expr',12)})
-        self.assertTrue(all((m.parent/'jobs/run.pbs').is_file() for m in manifests))
+        self.assertTrue(all((m.parent/'run.pbs').is_file() for m in manifests))
+        from types import SimpleNamespace
+        from ush import job_control as jc
+        from scripts.run_attempt import execute
+        expt=self.root/'stats/comparison'
+        raw['resources']={'memory':'2gb','walltime':'00:20:00','cpus':2,'threads':2}
+        raw['scratch']={'root':'scratch'}
+        self.write('stats.yaml',raw)
+        with patch.object(driver,'field_check',return_value='present'), redirect_stdout(StringIO()):
+            with patch.object(jc.subprocess,'run',side_effect=[SimpleNamespace(returncode=0,stdout=f'{i}.server\n',stderr='') for i in (101,102,103)]) as qsub:
+                self.assertEqual(driver.main(['stats','submit',str(p)]),0)
+                self.assertEqual(qsub.call_count,3)
+        attempt_files=sorted(expt.glob('jobs/*/*/attempts/002/attempt.json'))
+        self.assertEqual(len(attempt_files),3)
+        self.assertIn('ncpus=2:ompthreads=2:mem=2gb',(attempt_files[0].parent/'run.pbs').read_text())
+        completed,failed,queued=[json.loads(f.read_text()) for f in attempt_files]
+        def create_stat():
+            path=Path(completed['scratch'])/'work/result.stat'
+            path.write_text('VERSION MODEL\nrecord\n')
+        with patch.dict(os.environ,{'PBS_JOBID':'101.server'}):
+            execute(completed,callback=create_stat)
+        with patch.dict(os.environ,{'PBS_JOBID':'102.server'}):
+            with self.assertRaises(RuntimeError):
+                execute(failed,callback=lambda:(_ for _ in ()).throw(RuntimeError('controlled test failure')))
+        with patch.object(driver,'field_check',return_value='present'), redirect_stdout(StringIO()):
+            with patch.object(jc,'scheduler_state',return_value='queued'), patch.object(jc.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout='104.server\n',stderr='')) as qsub:
+                self.assertEqual(driver.main(['stats','submit',str(p),'--max-submit','1']),0)
+                self.assertEqual(qsub.call_count,1)
+        self.assertEqual(jc.status_record(Path(completed['jobs']))['attempt'],'002')
+        self.assertEqual(jc.status_record(Path(failed['jobs']))['attempt'],'003')
+        self.assertEqual(jc.status_record(Path(queued['jobs']))['attempt'],'002')
+
 
     def test_strict_prepared_and_forecast_only(self):
         raw=self.stats_config()

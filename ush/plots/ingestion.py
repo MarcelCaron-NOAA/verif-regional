@@ -102,22 +102,55 @@ def discover(cfg, dataset_id, family):
     if d.get('files'):
         files = [Path(p) for pattern in d['files'] for p in glob.glob(pattern, recursive=True)]
     elif d['source'] == 'verif_regional':
-        # Only manifest-owned work directories; do not ingest copied diagnostics,
-        # reference archives or unrelated runs under the experiment output root.
+        # Published manifests are the commit records. Never search attempt
+        # workspaces, failed attempts or abandoned publication generations.
         files = []
-        manifests = sorted({p for pattern in ('manifest.json','*/manifest.json','*/*/manifest.json','*/*/*/manifest.json')
-                            for p in root.glob(pattern) if (p.parent/'work').is_dir()})
         requests = set()
-        for manifest in manifests:
+        current = sorted({p for pattern in ('jobs/*/*/manifest.json','*/jobs/*/*/manifest.json')
+                          for p in root.glob(pattern)})
+        for manifest in current:
             m = json.loads(manifest.read_text())
-            if m.get('verification_case', 'grid2obs') != family:
+            if 'published_stats' not in m:
+                continue
+            if m.get('verification_case','grid2obs') != family:
+                continue
+            if d.get('experiment') and m.get('experiment') != d['experiment']:
+                continue
+            if str(m.get('forecast_id',m.get('model',''))).lower() != d['model'].lower():
+                continue
+            experiment = manifest.parents[3]
+            stat_files = []
+            for relative in m['published_stats']:
+                candidate = (experiment/relative).resolve()
+                if experiment.resolve() not in candidate.parents:
+                    raise ValueError(f'Invalid published STAT path: {relative}')
+                if not candidate.is_file() or not candidate.stat().st_size:
+                    raise ValueError(f'Published STAT file is missing or empty: {candidate}')
+                stat_files.append(candidate)
+            if stat_files:
+                requests.add(m.get('experiment'))
+                files.extend(stat_files)
+        # Compatibility for old layouts that predate completion tracking.
+        # Such legacy output cannot be proven complete; report this explicitly.
+        legacy = sorted({p for pattern in ('manifest.json','*/manifest.json','*/*/manifest.json','*/*/*/manifest.json')
+                         for p in root.glob(pattern) if (p.parent/'work').is_dir()})
+        warned = False
+        managed_names=set(requests)
+        for manifest in legacy:
+            m = json.loads(manifest.read_text())
+            if m.get('job_dir') or m.get('verification_case','grid2obs') != family:
                 continue
             if d.get('experiment') and m.get('experiment') != d['experiment']:
                 continue
             if str(m.get('forecast_id',m.get('model',''))).lower()!=d['model'].lower():
                 continue
-            stat_files = [p for p in (manifest.parent / 'work').rglob('*.stat') if p.is_file() and p.stat().st_size]
+            stat_files = [p for p in (manifest.parent/'work').rglob('*.stat') if p.is_file() and p.stat().st_size]
             if stat_files:
+                if m.get('experiment') in managed_names:
+                    raise ValueError(f'{dataset_id}: both legacy and managed files for {m.get("experiment")}; select a request-specific root or migrate legacy data separately')
+                if not warned:
+                    print(f'WARNING: {dataset_id}: legacy verification output has no completion marker; verify those jobs completed before plotting.')
+                    warned = True
                 requests.add(m.get('experiment'))
                 files.extend(stat_files)
         if len(requests)>1:

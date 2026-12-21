@@ -44,7 +44,7 @@ export METPLUS_PATH="${METPLUS_PATH:-${METPLUS_ROOT:-}}" MET_ROOT="${MET_ROOT:-}
 [[ -d "$METPLUS_PATH" && -d "$MET_ROOT" ]] || err_exit 'Missing MET/METplus runtime'
 command -v run_metplus.py >/dev/null || err_exit 'run_metplus.py not on PATH'
 export NET=evs COMPONENT=cam RUN=atmos VERIF_CASE=severe
-export OMP_NUM_THREADS=1
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 # These adapter values are defined in EVS exevs_prep_*_severe.sh.
 export VERIF_GRID=G211 VERIF_GRID_DX=81.271 GAUSS_RAD=120 MXUPHL25_THRESH1=75.0
 export DATA="$VR_RUN_DIR/work" STEP=prep

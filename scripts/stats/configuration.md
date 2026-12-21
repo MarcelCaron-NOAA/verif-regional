@@ -24,6 +24,8 @@ Review dates and file availability on your machine before submitting.
 | `verification` / `plotting` | Which verification to perform | Which figures to make |
 | `output.root` | Parent directory for outputs | Parent directory for outputs |
 | `machine.profile` | Machine YAML | Machine YAML for submission (optional for local plotting) |
+| `resources` | Per-task PBS overrides | Overrides for the plotting job |
+| `scratch` | Temporary root and cleanup behavior | Same |
 
 The model key is the model identity, not the verification method. In
 verification only, `verification_profile` selects the EVS forecast file and
@@ -36,10 +38,14 @@ with a letter, for verification. For plotting, `use_name: rap` under a key
 `rap_lagged` reads RAP records without changing the identity of that plotted
 series. `label` changes only its legend label. See [plotting](../plots/README.md).
 
-New verification requests write `output.root/name/model/case/`; existing
-legacy requests retain their original flat run directories. A plot of native
-statistics can use `source: verif_regional` and `root: output.root/name`.
-A plot output remains `output.root/name/`.
+New executions (including legacy request syntax) write published STAT files to
+`output.root/name/stats/model/case/` and optional final products to
+`output.root/name/products/model/case/`. Tracking information belongs under
+`jobs/`. A plot of native statistics uses `source: verif_regional` and
+`root: output.root/name`. Plotting output uses `plots/` and `plot_data/`
+within its own experiment directory. Existing old-format results remain
+readable; they are not automatically adopted for restart. See
+[job management](job_management.md) for the layout, resources and retry rules.
 
 ## Time selections
 
@@ -125,13 +131,13 @@ family per request (grid2obs can select both METAR and RAOB). The scientific
 EVS family builders continue to validate supported domains, observations,
 forecast lead maxima, variables and accumulation schedules.
 
-The total number of tasks across models is checked against --max-submit.
-New requests must pass input and collision checks before staging; all jobs
-are staged/written before any qsub. A qsub failure itself can still leave
-previously accepted jobs queued; check PBS and submission records before
-retrying. Full retry/status management and per-job resources are separate
-development items. Existing single-model legacy YAMLs continue to use their
-original output layout and their legacy multi-case missing-input policy.
+The number of tasks requiring new submission is checked against --max-submit.
+Those tasks must pass input and collision checks before staging; all are
+staged/written before any qsub. Previously completed tasks and active attempts
+are skipped; confirmed failures are retried automatically. A qsub failure can
+leave previously accepted jobs queued, and an ambiguous submission is blocked
+rather than guessed. Use `stats status REQUEST.yaml` to review task states.
+Legacy YAML syntax uses the same new output and retry conventions.
 
 ## Compatibility
 
