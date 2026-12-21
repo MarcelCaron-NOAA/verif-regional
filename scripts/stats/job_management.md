@@ -118,12 +118,13 @@ are reserved before qsub and each attempt is independently identified. Use
 the driver to submit whenever possible. An externally submitted write-job
 script cannot report its PBS ID before it starts; a superseded or duplicate
 script refuses to run. Legacy output without tracked completion is not
-adopted automatically. The staged EVS dependency files and known Git revision are checked again
-before MET/METplus runs. This detects changed dependencies, not arbitrary
-changes to the live wrapper, inputs or installed software. Keep the EVS
-checkout and wrapper stable while jobs are queued or running. Full source
-snapshotting, automatic PBS resource
-estimation, automatic failed-scratch eviction and finer-grained METplus
+adopted automatically. The staged EVS dependency files and known Git revision are checked before
+and after MET/METplus runs. Newly staged scientific jobs execute a small
+content-addressed copy of the wrapper in `jobs/source/`; they also record
+input and runtime provenance. Keep EVS, external data and installed
+software stable while jobs are queued or running. See [regression and
+reproducibility](regression.md) for details and limits. Automatic PBS
+resource estimation, failed-scratch eviction and finer-grained METplus
 checkpointing are not implemented.
 
 ## WCOSS2 smoke check

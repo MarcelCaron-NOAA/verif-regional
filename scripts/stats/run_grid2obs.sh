@@ -116,6 +116,7 @@ command -v run_metplus.py >/dev/null || { echo 'run_metplus.py not on PATH' >&2;
 export machine="${VR_MACHINE:?Machine name missing from profile}"
 export NET=evs STEP=stats COMPONENT=cam RUN=atmos
 export VERIF_CASE=grid2obs MODELNAME="$VR_MODEL"
+python3 "$(dirname "$0")/record_runtime.py" "$VR_RUN_DIR"
 export DATA="$VR_RUN_DIR/work"
 export VDATE="$VR_VDATE" VHOUR="$VR_VHOUR" FHR="$(printf '%02d' "$VR_FHR")"
 export vhr="$VR_VHOUR" NEST="$VR_DOMAIN" VERIF_TYPE="$VR_OBS_TYPE" 

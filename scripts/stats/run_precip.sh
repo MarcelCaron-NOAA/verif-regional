@@ -104,6 +104,7 @@ export VERIF_TYPE="$VR_OBS_TYPE"
 obs_config="${VR_OBS_TYPE^^}"
 export MODELNAME="$VR_MODEL_ID"
 
+python3 "$(dirname "$0")/record_runtime.py" "$VR_RUN_DIR"
 export DATA="$VR_RUN_DIR/work"
 export INITDATE="$VR_INIT_DATE"
 export IHOUR="$VR_CYCLE"

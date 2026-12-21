@@ -197,7 +197,7 @@ class ConfigurationTests(unittest.TestCase):
         raw['scratch']={'root':'scratch'}
         self.write('stats.yaml',raw)
         with patch.object(driver,'field_check',return_value='present'), redirect_stdout(StringIO()):
-            with patch.object(jc.subprocess,'run',side_effect=[SimpleNamespace(returncode=0,stdout=f'{i}.server\n',stderr='') for i in (101,102,103)]) as qsub:
+            with patch('ush.reproducibility.revision',return_value='test-revision'), patch.object(jc.subprocess,'run',side_effect=[SimpleNamespace(returncode=0,stdout=f'{i}.server\n',stderr='') for i in (101,102,103)]) as qsub:
                 self.assertEqual(driver.main(['stats','submit',str(p)]),0)
                 self.assertEqual(qsub.call_count,3)
         attempt_files=sorted(expt.glob('jobs/*/*/attempts/002/attempt.json'))
@@ -213,7 +213,7 @@ class ConfigurationTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 execute(failed,callback=lambda:(_ for _ in ()).throw(RuntimeError('controlled test failure')))
         with patch.object(driver,'field_check',return_value='present'), redirect_stdout(StringIO()):
-            with patch.object(jc,'scheduler_state',return_value='queued'), patch.object(jc.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout='104.server\n',stderr='')) as qsub:
+            with patch('ush.reproducibility.revision',return_value='test-revision'), patch.object(jc,'scheduler_state',return_value='queued'), patch.object(jc.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout='104.server\n',stderr='')) as qsub:
                 self.assertEqual(driver.main(['stats','submit',str(p),'--max-submit','1']),0)
                 self.assertEqual(qsub.call_count,1)
         self.assertEqual(jc.status_record(Path(completed['jobs']))['attempt'],'002')

@@ -39,6 +39,7 @@ export METPLUS_PATH="${METPLUS_PATH:-${METPLUS_ROOT:-}}" MET_ROOT="${MET_ROOT:-}
 [[ -d "$METPLUS_PATH" && -d "$MET_ROOT" ]] || err_exit 'Missing MET/METplus runtime'
 command -v run_metplus.py >/dev/null || err_exit 'run_metplus.py not on PATH'
 export NET=evs COMPONENT=cam STEP=stats RUN=atmos VERIF_CASE=radar
+python3 "$(dirname "$0")/record_runtime.py" "$VR_RUN_DIR"
 export DATA="$VR_RUN_DIR/work" OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 mkdir -p "$DATA"
 cd "$DATA"

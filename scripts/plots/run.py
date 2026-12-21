@@ -19,6 +19,8 @@ from ush.preflight import section, summary
 from ush.job_config import resource_settings, scratch_settings, describe_resources, pbs_directives
 from scripts.run_attempt import execute as execute_attempt
 from ush.stats.evs_dependencies import missing_dependencies, provenance, wcoss2_dependencies
+from ush.reproducibility import snapshot, setup_path, setup_record
+from ush.runtime_info import runtime_versions
 
 
 def output_dir(cfg):
@@ -239,7 +241,7 @@ def run(cfg, action, all_files=False, available=False, force=False, work_output=
         print(f'  {family} timings: scan {loaded-started:.1f}s; normalize {prepared-loaded:.1f}s; '
               f'aggregate/write {perf_counter()-prepared-rendering:.1f}s; render {rendering:.1f}s',flush=True)
         del data
-    save_json(out/'manifest.json',{'schema_dir':str(directory),'inputs':provenance,'entries':entries,'aggregation_complete':True,'aggregation_signature':aggregation_signature(directory)})
+    save_json(out/'manifest.json',{'schema_dir':str(directory),'inputs':provenance,'entries':entries,'aggregation_complete':True,'aggregation_signature':aggregation_signature(directory),'runtime_versions':runtime_versions()})
     if not entries:
         raise ValueError('No plot-ready datasets produced')
     if action=='run':
@@ -446,7 +448,12 @@ def managed_plot(cfg, action, force=False, pbs=False):
         info=dict(kind='plot',jobs=str(jobs),output=str(out),attempt=value['attempt'],
                   scratch=value['scratch'],keep_on_success=scratch['keep_on_success'],action=action)
         try:
+            bundle=snapshot(ROOT,jobs)
+            info['source_snapshot']=bundle
             if pbs:
+                source=Path(bundle['root'])
+                setup=setup_path(setup,ROOT,bundle)
+                info['machine_setup']=setup_record(setup)
                 job=folder/'run.pbs'
                 env=machine.get('environment',{})
                 fix=os.path.expandvars(env.get('fix_root',''))
@@ -455,7 +462,7 @@ def managed_plot(cfg, action, force=False, pbs=False):
                 if dependencies['required_evs_files']:
                     info['evs_dependency_record']=dict(dependencies,**provenance(dependencies))
                 quote=shlex.quote
-                args=[str(ROOT/'scripts/plots/run.py'),'compute-resolved',str(config),action,str(destination),previous or '']
+                args=[str(source/'scripts/plots/run.py'),'compute-resolved',str(config),action,str(destination),previous or '']
                 command='set -eo pipefail; source "$1"; shift; exec python -u "$@"'
                 info['command']=['bash','-c',command,'vr-plot',str(setup),*args]
                 jc.atomic_json(folder/'attempt.json',info)
@@ -463,7 +470,7 @@ def managed_plot(cfg, action, force=False, pbs=False):
                     'set -euo pipefail',f'export OMP_NUM_THREADS={resources["threads"]}',
                     'export VR_EVS_STEP=plots',f'export VR_EVS_ROOT={quote(evs)}',
                     f'export VR_FIX_ROOT={quote(fix)}',
-                    f'{quote(sys.executable)} {quote(str(ROOT/"scripts/run_attempt.py"))} {quote(str(folder/"attempt.json"))}','']))
+                    f'{quote(sys.executable)} {quote(str(source/"scripts/run_attempt.py"))} {quote(str(folder/"attempt.json"))}','']))
                 jc.submit(jobs,value['attempt'],job)
                 return 0
             jc.atomic_json(folder/'attempt.json',info)

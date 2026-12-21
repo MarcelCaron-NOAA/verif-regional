@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
 
 from ush import job_control as jc
 from ush.stats.evs_dependencies import verify_staged_dependencies
+from ush.reproducibility import verify_snapshot, verify_setup, verify_inputs
 
 
 def has_stat_records(path):
@@ -44,9 +45,13 @@ def publish_stats(info):
                 published_stats=[str((dest/n).relative_to(out)) for _,n in stats],
                 published_products=[str((dest/n).relative_to(out)) for _,n in prods],
                 published_at=jc.now())
+    runtime=work/'work/runtime.json'
+    if runtime.is_file():
+        task['runtime_versions']=jc.read_json(runtime)
     cache_log=work/'work/prepared_observations.jsonl'
     if cache_log.is_file():
         shutil.copy2(cache_log,Path(info['jobs'])/'attempts'/info['attempt']/'prepared_observations.jsonl')
+    jc.atomic_json(Path(info['jobs'])/'attempts'/info['attempt']/'published_manifest.json', task)
     jc.atomic_json(Path(info['jobs'])/'manifest.json', task)
     print(f'Published {len(stats)} STAT files and {len(prods)} products in {out}')
 
@@ -73,6 +78,13 @@ def publish_plot(info):
         (out/'plots').unlink()
     manifest.update(attempt=info['attempt'], generation=str(dest.relative_to(out)),
                     rendered=info['action']=='run', published_at=jc.now())
+    if info.get('source_snapshot'):
+        manifest['source_snapshot']=info['source_snapshot']
+    if info.get('machine_setup'):
+        manifest['machine_setup']=info['machine_setup']
+    if info.get('evs_dependency_record'):
+        manifest['evs_dependency_record']=info['evs_dependency_record']
+    jc.atomic_json(Path(info['jobs'])/'attempts'/info['attempt']/'published_manifest.json', manifest)
     jc.atomic_json(Path(info['jobs'])/'manifest.json', manifest)
     print(f'Published {len(manifest["entries"])} plot datasets in {out}')
 
@@ -84,12 +96,26 @@ def execute(info, callback=None):
     try:
         if not Path(info['scratch']).is_dir():
             raise RuntimeError('Scratch directory is missing; submit again to create a new attempt')
+        if info.get('source_snapshot'):
+            verify_snapshot(info['source_snapshot'])
+        verify_setup(info.get('machine_setup'))
         if callback is None:
             if info['kind'] == 'stats':
-                verify_staged_dependencies(jc.read_json(Path(info['scratch'])/'manifest.json'))
+                task=jc.read_json(Path(info['scratch'])/'manifest.json')
+                verify_staged_dependencies(task)
+                verify_inputs(info['scratch'], task.get('staged_inputs', []))
             elif info.get('evs_dependency_record'):
                 verify_staged_dependencies(info['evs_dependency_record'])
             subprocess.run(info['command'], check=True)
+            # Refuse publication if live scientific dependencies changed
+            # while the saved wrapper was running.
+            if info['kind']=='stats':
+                verify_staged_dependencies(task)
+                from ush.reproducibility import verify_sources
+                verify_sources(task.get('staged_inputs', []))
+            elif info.get('evs_dependency_record'):
+                verify_staged_dependencies(info['evs_dependency_record'])
+            verify_setup(info.get('machine_setup'))
         else:
             callback()
         if info['kind']=='stats':

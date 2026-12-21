@@ -47,6 +47,7 @@ export METPLUS_PATH="${METPLUS_PATH:-${METPLUS_ROOT:-}}" MET_ROOT="${MET_ROOT:-}
 command -v run_metplus.py >/dev/null || err_exit 'run_metplus.py not on PATH'
 export NET=evs COMPONENT=cam STEP=stats RUN=atmos VERIF_CASE=snowfall VERIF_TYPE=nohrsc
 export vhr="$VHOUR" FHR="$(printf '%02d' "$VR_FHR")" ACC="$(printf '%02d' "$VR_ACC")"
+python3 "$(dirname "$0")/record_runtime.py" "$VR_RUN_DIR"
 export DATA="$VR_RUN_DIR/work" COMOUTsmall="$VR_RUN_DIR/comout"
 export MET_PLUS_CONF="$PARMevs/metplus_config/stats/cam/snowfall"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
