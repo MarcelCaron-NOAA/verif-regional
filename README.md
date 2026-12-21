@@ -38,9 +38,11 @@ forecast GRIB files or observation archives.
 
 ## Run
 
-Copy a suitable YAML from `parm/examples/configuration/` and edit its dates,
+Copy a suitable YAML from the [examples guide](parm/examples/README.md) and edit its dates,
 output name/root and any model or machine overrides. Verify paths against the
-machine; example dates are not a promise of data retention.
+machine; example dates are not a promise of data retention. When copying a YAML
+to another directory, update its relative `machine.profile` path (or use the
+absolute path to the machine YAML).
 
 ```sh
 python drivers/driver.py stats plan MY_STATS.yaml
@@ -65,6 +67,7 @@ Use `stats fetch MY_STATS.yaml --preview` to preview missing archive inputs, and
 
 ## Documentation
 
+- [Example requests and quick start](parm/examples/README.md)
 - [YAML request settings](scripts/stats/configuration.md)
 - [Resources, outputs, retries and status](scripts/stats/job_management.md)
 - [Independent observation preparation](scripts/stats/data_independence.md)

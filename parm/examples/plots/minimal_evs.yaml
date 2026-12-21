@@ -1,0 +1,24 @@
+# A minimal standalone plot from operational EVS daily STAT archives.
+name: minimal_evs
+dataset_defaults:
+  source: evs
+  root: /lfs/h1/ops/prod/com/evs/v2.0/stats/cam
+models: [rrfs, hrrr]
+dates:
+  by: init
+  start: '20261126'
+  end: '20261130'
+selection:
+  init_hours: [0]
+  forecast_hours: [12]
+  regions: [CONUS]
+plotting:
+  - type: fhrmean
+    family: grid2obs
+    observation: metar
+    variables: [TMP2m]
+    metrics: [RMSE]
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

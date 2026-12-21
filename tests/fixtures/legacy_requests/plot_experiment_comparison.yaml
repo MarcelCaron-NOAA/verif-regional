@@ -1,0 +1,40 @@
+# Two datasets can share the same MODEL field without conflating experiments.
+name: hrrr_experiment_comparison
+dataset_defaults:
+  source: evs
+  root: /lfs/h2/emc/vpppg/noscrub/emc.vpppg/evs/v2.0/stats/cam
+datasets:
+  hrrr: {}
+  hrrr_exp:
+    source: stat_files
+    root: /path/to/experimental/stats
+    template: 'evs.hrrr.grid2obs.{valid?fmt=%Y%m%d}.stat'
+    model: hrrr
+    label: HRRR (Exp.)
+    style:
+      extends: hrrr
+      linestyle: dashed
+  # Native verif-regional files: specify source: verif_regional, root of
+  # run directories, experiment name and MODEL if different from dataset ID.
+dates:
+  by: valid
+  start: '20261120'
+  end: '20261130'
+selection:
+  regions: [CONUS]
+  init_hours: [0, 12]
+plots:
+  - type: fhrmean
+    family: grid2obs
+    observation: metar
+    variables: [TMP2m]
+    metrics: [RMSE]
+    interp_methods: [BILIN]
+processing:
+  aggregation: evs
+  equalization:
+    enabled: true
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional-plots
+machine:
+  profile: ../../../parm/machines/wcoss2.yaml

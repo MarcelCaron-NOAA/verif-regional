@@ -1,0 +1,18 @@
+# Verify two individual REFS members independently. This is not ensemble verification.
+# The operational member IDs automatically select the RRFS ensemble layout.
+name: refs_members
+models: [rrfsmem1, rrfsmem2]
+dates:
+  by: init
+  start: '20261215'
+  end: '20261215'
+selection:
+  init_hours: [0]
+  forecast_hours: [12]
+verification:
+  grid2obs:
+    metar: [TMP2m, DPT2m]
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

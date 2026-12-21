@@ -1,0 +1,33 @@
+# Standalone plotting from operational EVS. Copy this example to your own YAML.
+name: grid2obs_comparison
+dataset_defaults:
+  source: evs
+  root: /lfs/h2/emc/vpppg/noscrub/emc.vpppg/evs/v2.0/stats/cam
+datasets: [rrfs, hrrr]
+dates:
+  by: valid
+  start: '20261120'
+  end: '20261130'
+selection:
+  regions: [CONUS]
+  init_hours: [0, 12]
+  forecast_hours: {start: 0, end: 48, step: 6}
+plots:
+  - type: fhrmean
+    family: grid2obs
+    observation: metar
+    variables: [TMP2m, DPT2m]
+    metrics: [RMSE, ME]
+    interp_methods: [BILIN]
+  - type: vertprof
+    family: grid2obs
+    observation: raob
+    variables: [TMP]
+    metrics: [RMSE]
+    forecast_hours: [24]
+    levels: [P1000, P925, P850, P700, P500, P300, P200, P100]
+    interp_methods: [BILIN]
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional-plots
+machine:
+  profile: ../../../parm/machines/wcoss2.yaml

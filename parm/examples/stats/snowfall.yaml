@@ -1,0 +1,20 @@
+# Six- and 24-hour NOHRSC snowfall ending at 12Z; both periods use the same F024 endpoint.
+name: snowfall
+models: [rrfs]
+dates:
+  by: init
+  start: '20261215'
+  end: '20261215'
+selection:
+  init_hours: [12]
+  forecast_hours: [24]
+verification:
+  snowfall:
+    nohrsc:
+      variables: [ASNOW, SNOD, WEASD]
+      accumulations: [6, 24]
+      statistics: [categorical, neighborhood]
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

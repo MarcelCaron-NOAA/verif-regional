@@ -1,0 +1,17 @@
+# Verify a single operational forecast using machine-default input paths.
+name: configuration_minimal
+models: [rrfs]
+dates:
+  by: init
+  start: '20261215'
+  end: '20261215'
+selection:
+  init_hours: [0]
+  forecast_hours: [12]
+verification:
+  grid2obs:
+    metar: [TMP2m]
+output:
+  root: /lfs/h2/emc/stmp/${USER}/vr_configuration
+machine:
+  profile: ../../../../parm/machines/wcoss2.yaml

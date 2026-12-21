@@ -1,0 +1,39 @@
+# CCPA performance diagram and threshold-mean curves for 24-hour precipitation.
+# Thresholds are native MET units (mm); displayed amounts are converted automatically.
+name: precip_thresholds
+dataset_defaults:
+  source: evs
+  root: /lfs/h1/ops/prod/com/evs/v2.0/stats/cam
+models: [rrfs, hrrr]
+dates:
+  by: init
+  start: '20261126'
+  end: '20261130'
+selection:
+  regions: [CONUS]
+  init_hours: [12]
+  forecast_hours: [24]
+plotting:
+  - type: perfdiag
+    family: precip
+    observation: ccpa
+    variables: [APCP_24]
+    line_type: CTC
+    overrides:
+      selection:
+        interp_methods: [NEAREST]
+        thresholds: ['>=2.54', '>=6.35', '>=12.7', '>=25.4']
+  - type: threshmean
+    family: precip
+    observation: ccpa
+    variables: [APCP_24]
+    metrics: [ETS, FBIAS]
+    line_type: CTC
+    overrides:
+      selection:
+        interp_methods: [NEAREST]
+        thresholds: ['>=2.54', '>=6.35', '>=12.7', '>=25.4']
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

@@ -1,0 +1,33 @@
+# Standalone plotting from operational EVS. Copy this example to your own YAML.
+name: sample1_v4
+dataset_defaults:
+  source: evs
+  root: /lfs/h2/emc/vpppg/noscrub/emc.vpppg/evs/v2.0/stats/cam
+datasets: 
+  rap:
+    init_shift_hours: -3
+  rrfs: {}
+  rrfsmem1: {}
+  rrfsmem2: {}
+  rrfsmem3: {}
+  rrfsmem4: {}
+  rrfsmem5: {}
+  hrrr: {}
+dates:
+  by: init
+  start: '20260910'
+  end: '20261209'
+selection:
+  regions: [CONUS]
+  init_hours: [0]
+  forecast_hours: {start: 3, end: 48, step: 3}
+plots:
+  - type: perfdiag
+    family: grid2obs
+    observation: metar
+    variables: [PTYPE]
+    interp_methods: [BILIN]
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional-plots-test
+machine:
+  profile: ../../../parm/machines/wcoss2.yaml

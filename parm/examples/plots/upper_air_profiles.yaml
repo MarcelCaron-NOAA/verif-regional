@@ -1,0 +1,34 @@
+# Scalar and vector error profiles at selected RAOB pressure levels.
+# Remove levels to plot all available levels; labels thin automatically if crowded.
+name: upper_air_profiles
+dataset_defaults:
+  source: evs
+  root: /lfs/h1/ops/prod/com/evs/v2.0/stats/cam
+models: [rrfs, hrrr]
+dates:
+  by: init
+  start: '20261126'
+  end: '20261130'
+selection:
+  regions: [CONUS]
+  init_hours: [0, 12]
+  forecast_hours: [12]
+  interp_methods: [BILIN]
+  levels: [P1000, P925, P850, P700, P500, P300, P200, P100]
+plotting:
+  - type: vertprof
+    family: grid2obs
+    observation: raob
+    variables: [TMP, SPFH]
+    metrics: [BCRMSE_ME]
+    line_type: SL1L2
+  - type: vertprof
+    family: grid2obs
+    observation: raob
+    variables: [UGRD_VGRD]
+    metrics: [BCRMSE_ME]
+    line_type: VL1L2
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

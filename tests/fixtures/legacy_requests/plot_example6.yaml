@@ -1,0 +1,41 @@
+name: sample6_v1
+
+dataset_defaults:
+  source: evs
+  root: /lfs/h1/ops/prod/com/evs/v2.0/stats/cam
+
+models:
+  rrfs: {}
+  rrfsmem1: {}
+  rrfsmem2: {}
+  rrfsmem3: {}
+  rrfsmem4: {}
+  rrfsmem5: {}
+  hrrr: {}
+
+dates:
+  by: init
+  start: '20260905'
+  end: '20261203'
+
+selection:
+  regions: [CONUS]
+  init_hours: [0, 12]
+  forecast_hours: [24, 36, 48, 60, 72, 84]
+
+plots:
+  - type: fhrmean
+    family: severe
+    observation: lsr
+    variables: [SSPF]
+    metrics: [FBIAS]
+    line_type: NBRCTC
+    interp_methods: [NBRHD_SQUARE]
+    neighborhood_widths: [1]
+    thresholds: ['>=0.05']
+
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional-plots-test
+
+machine:
+  profile: ../../../parm/machines/wcoss2.yaml

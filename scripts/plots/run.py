@@ -601,7 +601,7 @@ Omitting a selection normally means all matching values, not a single value.
 Use plot list variables/metrics/types/families for supported values;
 plot describe severe for a concrete example; plot inspect REQUEST.yaml
 --available for actual archive metadata even if your record filters are wrong.
-See scripts/plots/README.md and parm/examples/plot_*.yaml.""")
+See scripts/plots/README.md and parm/examples/plots/.""")
             elif args.target=='variables':
                 from ush.plots.configuration import DEFAULTS
                 definitions = yaml.safe_load((DEFAULTS/'definitions.yaml').read_text())['variable_definitions']
@@ -633,10 +633,10 @@ plotting:
 For FSS use NBRCNT; for ROC use PCT, NEAREST and LSR.
 Use plot inspect REQUEST.yaml --available to see the actual headers."""); return 0
             if args.target in FAMILIES:
-                print(f'{args.target}: see plot list variables for field/observation/line-type combinations, then plot inspect REQUEST.yaml --available for archive metadata. See parm/examples/plot_*.yaml.'); return 0
+                print(f'{args.target}: see plot list variables for field/observation/line-type combinations, then plot inspect REQUEST.yaml --available for archive metadata. See parm/examples/plots/.'); return 0
             if args.target not in TYPES: raise ValueError('describe expects a plot type or verification family, not a YAML path. Use plot plan REQUEST.yaml for configuration checks.')
             from ush.plots.plot_specs import DIMENSIONS
-            print(f'{args.target}: independent dimension {DIMENSIONS[args.target]}; requires family, variables, and metrics (except perfdiag/roc). See parm/examples/plot_*.yaml for selections and overrides.')
+            print(f'{args.target}: independent dimension {DIMENSIONS[args.target]}; requires family, variables, and metrics (except perfdiag/roc). See parm/examples/plots/ for selections and overrides.')
             return 0
         if args.action=='render':
             render_cached(args.target,args.output or str(Path(args.target)/'rerendered'),args.style_overrides); return 0

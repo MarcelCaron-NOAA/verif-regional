@@ -169,8 +169,8 @@ class DataTests(unittest.TestCase):
     def test_cli_plan_scope(self):
         import sys
         repo = Path(__file__).resolve().parents[1]
-        for args in (['plan','parm/examples/rrfs_precip_ccpa_smoke.yaml'],
-                     ['plot','plan','parm/examples/plot_example12.yaml']):
+        for args in (['plan','parm/examples/stats/precip_ccpa.yaml'],
+                     ['plot','plan','parm/examples/plots/severe_roc.yaml']):
             r = subprocess.run([sys.executable, 'drivers/driver.py'] + args, cwd=str(repo),
                                env=dict(os.environ, USER='test'), text=True,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

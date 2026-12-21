@@ -1,0 +1,23 @@
+# Native forecast retrieval only; no verification or output section is needed.
+# Use stats fetch REQUEST.yaml --preview before submitting the transfer with stats fetch.
+# RAP awip32 is supported for retrieval, not stats generation. Only exact archived files are retrieved.
+name: fetch_forecasts
+models:
+  hrrr: {}
+  rap:
+    input:
+      products: [awip32]
+dates:
+  by: init
+  start: '20261209'
+  end: '20261209'
+selection:
+  init_hours: [0]
+  forecast_hours: [3]
+input:
+  products: [pressure]
+archive:
+  root: /lfs/h2/emc/vpppg/noscrub/${USER}/verif-regional-inputs
+  forecasts: true
+machine:
+  profile: ../../machines/wcoss2.yaml

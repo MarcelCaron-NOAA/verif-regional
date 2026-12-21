@@ -1,0 +1,22 @@
+# Operational REFS member: retrieve the required missing forecast and observation files.
+# To retrieve observations only, remove archive.forecasts (or set false).
+# Run stats fetch with --preview first, then fetch, wait, plan, and submit. Private cache required.
+name: retro_metar
+models: [rrfsmem1]
+dates:
+  by: init
+  start: '20261126'
+  end: '20261126'
+selection:
+  init_hours: [0]
+  forecast_hours: [3]
+verification:
+  grid2obs:
+    metar: [TMP2m]
+archive:
+  root: /lfs/h2/emc/vpppg/noscrub/${USER}/verif-regional-inputs
+  forecasts: true
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

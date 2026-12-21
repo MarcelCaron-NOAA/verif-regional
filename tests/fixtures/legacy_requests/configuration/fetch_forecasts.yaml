@@ -1,0 +1,22 @@
+# Preview with driver.py stats fetch --preview; omit --preview to submit a transfer.
+# The dates are initialization dates; no verification is requested.
+name: historical_forecasts
+models:
+  hrrr: {}
+  rap:
+    input:
+      products: [awip32]
+dates:
+  by: init
+  start: '20261209'
+  end: '20261209'
+selection:
+  init_hours: [0]
+  forecast_hours: [3]
+input:
+  products: [pressure]
+archive:
+  root: /lfs/h2/emc/vpppg/noscrub/${USER}/verif-regional-inputs
+  forecasts: true
+machine:
+  profile: ../../../../parm/machines/wcoss2.yaml

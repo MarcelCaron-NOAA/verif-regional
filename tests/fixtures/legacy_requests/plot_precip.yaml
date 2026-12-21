@@ -1,0 +1,36 @@
+name: precip_comparison
+dataset_defaults:
+  source: evs
+  root: /lfs/h2/emc/vpppg/noscrub/emc.vpppg/evs/v2.0/stats/cam
+datasets: [rrfs, hrrr, rrfsmem1]
+dates:
+  by: valid
+  start: '20261120'
+  end: '20261130'
+selection:
+  regions: [CONUS]
+  init_hours: [12]
+  forecast_hours: [24]
+plots:
+  - type: perfdiag
+    family: precip
+    observation: ccpa
+    variables: [APCP_24]
+    line_type: CTC
+  - type: threshmean
+    family: precip
+    observation: ccpa
+    variables: [APCP_24]
+    line_type: CTC
+    metrics: [ETS, FBIAS]
+  - type: nbrscale
+    family: precip
+    observation: ccpa
+    variables: [APCP_24]
+    line_type: NBRCNT
+    metrics: [FSS]
+    thresholds: ['>=25.4']  # MET units (mm); display converted to inches.
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional-plots
+machine:
+  profile: ../../../parm/machines/wcoss2.yaml

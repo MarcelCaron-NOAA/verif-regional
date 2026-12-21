@@ -1,0 +1,28 @@
+# Reflectivity categorical skill by lead, using the same threshold and neighborhood width.
+name: radar_leads
+dataset_defaults:
+  source: evs
+  root: /lfs/h1/ops/prod/com/evs/v2.0/stats/cam
+models: [rrfs, hrrr]
+dates:
+  by: init
+  start: '20261126'
+  end: '20261130'
+selection:
+  regions: [CONUS]
+  init_hours: [12]
+  forecast_hours: {start: 3, end: 48, step: 3}
+  interp_methods: [NBRHD_SQUARE]
+  neighborhood_widths: [17]
+  thresholds: ['>=20']
+plotting:
+  - type: fhrmean
+    family: radar
+    observation: mrms
+    variables: [REFC]
+    metrics: [FBIAS, CSI]
+    line_type: NBRCTC
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

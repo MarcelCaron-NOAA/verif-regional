@@ -1,7 +1,8 @@
 # Standalone regional plotting
 
 Run `python drivers/driver.py plot --help` from the repository. The example
-YAMLs in `parm/examples/plot_*.yaml` may be copied, renamed, and stored anywhere.
+YAMLs in [parm/examples/plots/](../../parm/examples/plots/) may be copied,
+renamed, and stored anywhere (update relative machine/profile paths after moving).
 They are examples, not confirmed data-availability cases.
 
 - `plot list` shows the available topics; `plot --help` explains each command.
@@ -30,7 +31,7 @@ name (abbreviated if long).
 ## Configuration conventions
 
 See [shared verification/plotting configuration](../stats/configuration.md)
-and `parm/examples/configuration/` for minimal through complex requests.
+and the [examples guide](../../parm/examples/README.md) for minimal through complex requests.
 Use `plotting` (legacy alias: `plots`) for the list of plot requests.
 All selection keys may be set globally; the optional per-plot
 `overrides` mapping accepts `models`, `dates`, `selection`, `processing`
@@ -94,7 +95,7 @@ init hours and forecast leads use the nominal comparison clock; the actual valid
 time is unchanged and an earlier cycle has a longer actual forecast lead. The
 original STAT lead and actual initialization/lead are retained internally. For
 example, at nominal 00Z F012 the -3h dataset uses previous-day 21Z F015. Use a
-separate dataset ID with `model`/`file_model` pointing at the same source to plot a
+separate model key with `use_name` pointing at the same MODEL records to plot a
 model alongside a lagged version of itself. Lagged labels are automatic (e.g. `RAP (21Z & 09Z)` for nominal 00Z/12Z init-date selection, `RAP-3H` for valid-date selection); an explicit `label` overrides this unless `auto_shift_label: true` is also set. This
 is a single fixed offset per dataset, not an automatic multi-cycle selection.
 
@@ -158,8 +159,9 @@ categories have explicit names on threshold and performance diagrams. Omitting
 thresholds selects all four; category names (`rain`, `snow`, `freezing rain`,
 `ice pellets`) are also accepted. Nominal category markers are not joined by lines.
 
-The three `parm/examples/plot_functional_*.yaml` requests are representative
-WCOSS2 functional tests covering all five families and eight initial plot types.
+The curated [plot examples](../../parm/examples/README.md#plotting) cover all
+five families and eight plot types. Original WCOSS2 functional test YAMLs are
+preserved under `tests/fixtures/legacy_requests/`.
 They use archived STATs only; they do not rerun verification. Actual availability
 of their date windows must be checked on WCOSS2. A completed run has a manifest
 and plot-ready CSVs as well as figures. Native formulas are still the default;
@@ -214,16 +216,18 @@ inspect the distinct counts used for annotation.
 For a 5% surrogate-severe frequency bias at neighborhood width 1, use:
 
 ```yaml
-plots:
+plotting:
   - type: fhrmean
     family: severe
     observation: lsr
     variables: [SSPF]
     metrics: [FBIAS]
     line_type: NBRCTC
-    interp_methods: [NBRHD_SQUARE]
-    neighborhood_widths: [1]
-    thresholds: ['>=0.05']
+    overrides:
+      selection:
+        interp_methods: [NBRHD_SQUARE]
+        neighborhood_widths: [1]
+        thresholds: ['>=0.05']
 ```
 
 `SSPF` is a readable alias for the EVS STAT field `Prob_MXUPHL25_A24_geHWT`.
@@ -253,11 +257,12 @@ equalization is enabled, using the same count/range logic as other line
 plots. For exact reproduction of a reference profile, explicitly select
 its pressure levels rather than using all available levels.
 
-`plot_example12.yaml` and `plot_example13.yaml` provide a pooled-count
-severe ROC example and a precipitation FSS neighborhood-scale example
-covering all 18 operational CONUS CCPA widths. Both use the November 2026
-operational archive and the seven non-RAP CAM datasets. Actual archive
-coverage and equalization are checked when executed.
+[severe_roc.yaml](../../parm/examples/plots/severe_roc.yaml) and
+[precip_neighborhood.yaml](../../parm/examples/plots/precip_neighborhood.yaml)
+provide a pooled-count severe ROC and precipitation FSS neighborhood-scale
+example covering all 18 operational CONUS CCPA widths. Both use the November
+2026 operational archive. Actual coverage and equalization are checked when
+executed. The original seven-model validation requests remain in the fixtures.
 
 For grid2obs `MSLP`, equivalent comparison metadata (`MSLET` and `MSLMA` at Z0, hPa, against ADPSFC `PRMSL`) are grouped under the EVS MSLP definition. These are different model products; their values are not converted or made identical. The original product names are logged. Explicit literal product requests remain distinct.
 
