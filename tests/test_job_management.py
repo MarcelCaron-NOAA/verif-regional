@@ -91,6 +91,28 @@ class JobManagementTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'different scientific configuration'):
             jc.experiment(self.out,'stats',{'request':'changed'})
 
+    def test_changed_evs_dependency_blocks_before_scientific_runner(self):
+        from ush.stats.evs_dependencies import provenance
+        info = self.reserve()
+        evs = self.root/'evs'
+        evs.mkdir()
+        config = evs/'science.conf'
+        config.write_text('original')
+        manifest = Path(info['scratch'])/'manifest.json'
+        task = jc.read_json(manifest)
+        task.update(evs_root=str(evs),required_evs_files=['science.conf'])
+        task.update(provenance(task))
+        jc.atomic_json(manifest,task)
+        config.write_text('different')
+        info['command'] = ['not-a-real-METplus-runner']
+        with patch('scripts.run_attempt.subprocess.run') as runner:
+            with self.assertRaisesRegex(RuntimeError,'EVS changed after staging'):
+                execute(info)
+            runner.assert_not_called()
+        self.assertEqual(jc.state(self.jobs),'failed')
+        self.assertTrue(Path(info['scratch']).is_dir())
+        self.assertFalse((self.jobs/'manifest.json').exists())
+
     def test_header_only_output_never_published(self):
         info=self.reserve()
         with self.assertRaisesRegex(RuntimeError,'header-only'):

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Single-case proof-of-concept runner. Owns orchestration; all scientific
+# Single-case regional verification runner. Owns orchestration; all scientific
 # processing configurations/variable definitions come from the EVS source.
 set -eo pipefail
 export TIMEFORMAT='METplus elapsed %3R s (user %3U, system %3S)'
@@ -7,7 +7,7 @@ export TIMEFORMAT='METplus elapsed %3R s (user %3U, system %3S)'
 umask 077
 
 if [[ $# -ne 1 || ! -f "$1" ]]; then
-    echo 'Usage: run_rrfs_metar_tmp2m.sh /absolute/path/manifest.json' >&2
+    echo 'Usage: run_grid2obs.sh /absolute/path/manifest.json' >&2
     exit 2
 fi
 manifest="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"

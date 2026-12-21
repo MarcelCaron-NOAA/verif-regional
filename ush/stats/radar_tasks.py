@@ -3,6 +3,7 @@ import datetime as dt
 import re
 from pathlib import Path
 
+from ush.stats.evs_dependencies import environment_issues, missing_dependencies
 from ush.model_profiles import regional_template, validate_member
 from ush.stats.observation_prep import show_outlooks
 from ush.stats.precip_tasks import expanded_path, nonempty_file, stage_precip_task
@@ -107,7 +108,7 @@ def show_radar_plan(task):
     print(f"Verify:  {task['domain'].upper()} MRMS {', '.join(task['variables'])} (EVS neighborhood)")
     print(f"Valid:   {task['vdate']} {task['vhour']}Z")
     print(f'Grid:    {grid}')
-    problems = list(task.get("field_issues", []))
+    problems = list(task.get("field_issues", [])) + environment_issues(task)
     for label, inputs in [('Forecast', task['forecast_inputs']), ('Prepared MRMS', task['mrms_inputs'])]:
         for item in inputs:
             if 'missing' in item:
@@ -127,10 +128,8 @@ def show_radar_plan(task):
         path = fix / 'masks' / name
         if not nonempty_file(path):
             problems.append(f'Missing EVS fixed mask: {path}')
-    for relative in task['required_evs_files']:
-        path = Path(task['evs_root']) / relative
-        if not path.is_file():
-            problems.append(f'Missing EVS dependency: {path}')
+    for relative in missing_dependencies(task):
+        problems.append(f"Missing EVS dependency: {Path(task['evs_root']) / relative}")
     print(f"Output:  {task['run_dir']}")
     print('Runtime: Not checked during planning')
     if problems:

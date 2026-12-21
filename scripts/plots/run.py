@@ -17,6 +17,7 @@ from ush.plots.configuration import resolve, TYPES, FAMILIES
 from ush import job_control as jc
 from ush.job_config import resource_settings, scratch_settings, describe_resources, pbs_directives
 from scripts.run_attempt import execute as execute_attempt
+from ush.stats.evs_dependencies import missing_dependencies, provenance, wcoss2_dependencies
 
 
 def output_dir(cfg):
@@ -123,7 +124,7 @@ def run(cfg, action, all_files=False, available=False, force=False, work_output=
         except (ValueError,OSError) as exc:
             blockers.append(str(exc))
         try:
-            r, scratch, _, _=execution_settings(cfg, require_machine=False)
+            r, scratch, _, _=execution_settings(cfg, require_machine=False, check_site_evs=True)
             if r: print(f'  Resources: {describe_resources(r)}')
             print(f'  Scratch: {scratch["root"]} (keep on success: {scratch["keep_on_success"]})')
         except (ValueError,KeyError,OSError,TypeError) as exc:
@@ -263,6 +264,7 @@ def inspect_with_environment(cfg, all_files, available=False):
     env=dict(os.environ, VR_EVS_STEP='plots', VR_PLOT_INSPECT_BOOTSTRAPPED='1',
              VR_EVS_ROOT=os.getenv('VERIF_REGIONAL_EVS_ROOT',str(ROOT/'evs')),
              VR_FIX_ROOT=os.path.expandvars(environment.get('fix_root','')))
+    check_plot_evs(setup, env['VR_EVS_ROOT'])
     print('Loading MET from the configured machine environment for inspection...',flush=True)
     with tempfile.TemporaryDirectory(prefix='vr-inspect-') as tmp:
         request=Path(tmp)/'resolved.yaml'; request.write_text(yaml.safe_dump(cfg,sort_keys=False))
@@ -286,7 +288,18 @@ def pbs_name(name):
     return full if len(full)<=15 else full[:10]+'_'+hashlib.sha256(full.encode()).hexdigest()[:4]
 
 
-def execution_settings(cfg, require_machine=True):
+def check_plot_evs(setup, root):
+    """Only the selected machine module bootstrap depends on EVS source."""
+    deps = dict(evs_root=str(Path(root).resolve()),
+                required_evs_files=wcoss2_dependencies(setup,'plots'))
+    missing = missing_dependencies(deps)
+    if missing:
+        raise ValueError(f"Missing EVS plotting environment under {root}: {', '.join(missing)}. "
+                         'Initialize the EVS submodule or select an external EVS tree.')
+    return deps
+
+
+def execution_settings(cfg, require_machine=True, check_site_evs=False):
     machine_path=cfg.get('machine',{}).get('profile')
     machine=yaml.safe_load(Path(machine_path).read_text()) if machine_path else {}
     if not machine_path and require_machine:
@@ -299,6 +312,8 @@ def execution_settings(cfg, require_machine=True):
     if machine_path:
         setup=(Path(machine_path).parent/machine['environment']['setup_script']).resolve()
         if not setup.is_file(): raise ValueError(f'Environment setup script not found: {setup}')
+        if require_machine or check_site_evs:
+            check_plot_evs(setup,os.getenv('VERIF_REGIONAL_EVS_ROOT',str(ROOT/'evs')))
     return resources,scratch,machine,setup
 
 
@@ -400,6 +415,9 @@ def managed_plot(cfg, action, force=False, pbs=False):
                 env=machine.get('environment',{})
                 fix=os.path.expandvars(env.get('fix_root',''))
                 evs=os.getenv('VERIF_REGIONAL_EVS_ROOT',str(ROOT/'evs'))
+                dependencies=check_plot_evs(setup,evs)
+                if dependencies['required_evs_files']:
+                    info['evs_dependency_record']=dict(dependencies,**provenance(dependencies))
                 quote=shlex.quote
                 args=[str(ROOT/'scripts/plots/run.py'),'compute-resolved',str(config),action,str(destination),previous or '']
                 command='set -eo pipefail; source "$1"; shift; exec python -u "$@"'

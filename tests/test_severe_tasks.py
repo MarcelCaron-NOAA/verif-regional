@@ -7,7 +7,6 @@ import tempfile
 import unittest
 
 from ush.stats.severe_tasks import build_severe_task, severe_request, show_severe_plan, stage_severe_task
-from ush.task_state import ensure_safe_run
 
 
 class SevereTaskTest(unittest.TestCase):
@@ -102,7 +101,7 @@ fi
                         f'Path(os.environ["DATA"], "mask_list").write_text({str(mask)!r})\n')
             self.assertEqual(show_severe_plan(task), [])
             manifest = stage_severe_task(task)
-            ensure_safe_run(task)
+            self.assertEqual(stage_severe_task(task), manifest)
             self.assertEqual(json.loads(manifest.read_text())['severe_source'], mode)
             env = dict(os.environ, PATH=str(fake.parent) + os.pathsep + os.environ['PATH'],
                        MET_ROOT=str(self.root), METPLUS_PATH=str(self.root),

@@ -168,6 +168,7 @@ def requirements(task, cfg):
             continue
         issue['archive'] = str(root / found[0])
         for dep in ('ush/cam/evs_prep_spc_otlk.py', 'ush/cam/cam_util.py',
+                    'ush/cam/string_template_substitution.py',
                     f'{PREP}/severe/GenVxMask_SPC_OTLK.conf'):
             if dep not in task['required_evs_files']:
                 task['required_evs_files'].append(dep)

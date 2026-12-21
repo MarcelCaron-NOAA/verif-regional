@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import glob
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -35,28 +34,20 @@ from ush.stats.history import cache_defaults, cache_root, metar_path, requiremen
 from ush.stats.hpss import fetch
 from ush.stats.forecast_history import forecast_defaults, forecast_requirements, native_requirements
 from ush.stats.observation_prep import apply_defaults, resolve_task
+from ush.stats.evs_dependencies import (evs_revision, environment_issues, missing_dependencies,
+                                        provenance, wcoss2_dependencies)
 from ush.stats.precip_tasks import precip_request, build_precip_task, show_precip_plan, stage_precip_task
 from ush.stats.snowfall_tasks import snowfall_request, build_snowfall_task, show_snowfall_plan, stage_snowfall_task
 from ush.stats.radar_tasks import radar_request, build_radar_task, show_radar_plan, stage_radar_task
 from ush.stats.severe_tasks import severe_request, build_severe_task, show_severe_plan, stage_severe_task
-from ush.task_planner import check_forecast_paths, requested_hours, requested_cases
+from ush.task_planner import check_forecast_paths, requested_cases
 from ush import job_control as jc
 from ush.job_config import resource_settings, scratch_settings, describe_resources, pbs_directives
 from ush.configuration import read_yaml
 from ush.stats.configuration import resolve as resolve_verification, apply_machine
 from scripts.stats.prepared_cache import prepared_root
 
-MODEL_TEMPLATE = (
-    'rrfs.{init_date}/{cycle}/rrfs.t{cycle}z.2dfld.3km.f{fhr:03d}.conus.grib2'
-)
-REQUIRED_EVS_FILES = [
-    'ush/cam/cam_stats_grid2obs_preprocess_prepbufr.py',
-    'ush/cam/cam_stats_grid2obs_var_defs.py',
-    'parm/metplus_config/stats/cam/grid2obs/PB2NC_obsMETAR.conf',
-    'parm/metplus_config/stats/cam/grid2obs/PointStat_fcstCAM_obsMETAR.conf',
-    'parm/metplus_config/stats/cam/grid2obs/PointStat_fcstCAM_obsMETAR_VAR2.conf',
-    'parm/metplus_config/machine.conf',
-]
+GRID2OBS_CONFIG_DIR = 'parm/metplus_config/stats/cam/grid2obs'
 
 
 def grid2obs_requests(cfg):
@@ -442,40 +433,15 @@ def spec(config_path: Path, evs_option: str | None = None,
 
     run_dir = output_root / case_name
     evs_root = expand(evs_option or os.getenv('VERIF_REGIONAL_EVS_ROOT') or str(REPO / 'evs'))
-    required_evs_files = REQUIRED_EVS_FILES + [
-        'parm/evs_config/cam/'
-        f'config.evs.prod.stats.cam.atmos.grid2obs.{profile}'
+    obs_suffix = obs_type.upper()
+    required_evs_files = [
+        'ush/cam/cam_util.py',
+        'ush/cam/string_template_substitution.py',
+        'ush/cam/cam_stats_grid2obs_var_defs.py',
+        'parm/metplus_config/machine.conf',
+        f'parm/evs_config/cam/config.evs.prod.stats.cam.atmos.grid2obs.{profile}',
+        f'{GRID2OBS_CONFIG_DIR}/PB2NC_obs{obs_suffix}.conf',
     ]
-    if "CEILING" in variables:
-        required_evs_files.extend([
-            "parm/metplus_config/stats/cam/grid2obs/"
-            "PCPCombine_fcstCAM_CEILING.conf",
-            "parm/metplus_config/stats/cam/grid2obs/"
-            "PointStat_fcstCAM_obsMETAR_CEILING.conf",
-        ])
-    if "PTYPE" in variables:
-        required_evs_files.extend([
-            "parm/metplus_config/stats/cam/grid2obs/"
-            "RegridDataPlane_fcstCAM_PTYPE.conf",
-            "parm/metplus_config/stats/cam/grid2obs/"
-            "PointStat_fcstCAM_obsMETAR_PTYPE.conf",
-            "ush/cam/cam_stats_grid2obs_create_merged_ptype.py",
-        ])
-    if obs_types[0] == "raob":
-        required_evs_files.extend([
-            "parm/metplus_config/stats/cam/grid2obs/"
-            "PB2NC_obsRAOB.conf",
-            "parm/metplus_config/stats/cam/grid2obs/"
-            "PointStat_fcstCAM_obsRAOB.conf",
-            "parm/metplus_config/stats/cam/grid2obs/"
-            "PointStat_fcstCAM_obsRAOB_VAR2.conf",
-        ])
-
-    files_cache = context.setdefault('files', {})
-    files_key = (evs_root, tuple(required_evs_files))
-    if files_key not in files_cache:
-        files_cache[files_key] = [x for x in required_evs_files if not (evs_root / x).is_file()]
-    missing_evs = files_cache[files_key]
     catalogs = context.setdefault('catalogs', {})
     catalog_key = (evs_root, e['model'], obs_types[0])
     if catalog_key not in catalogs:
@@ -515,6 +481,29 @@ def spec(config_path: Path, evs_option: str | None = None,
     fix_root_base = (
         config_path.parent if exp_fix else machine_cfg.parent
     )
+    # The runner selects one- or two-variable configs per variable, and
+    # special METAR derivation configs only when requested.
+    point = f'{GRID2OBS_CONFIG_DIR}/PointStat_fcstCAM_obs{obs_suffix}'
+    for variable in variables:
+        if obs_type == 'metar' or not catalog[variable]['definition'].get('var2_fcst_name'):
+            required_evs_files.append(point + '.conf')
+        if variable == 'CEILING':
+            required_evs_files.extend([f'{GRID2OBS_CONFIG_DIR}/PCPCombine_fcstCAM_CEILING.conf',
+                                       point + '_CEILING.conf'])
+        elif variable == 'PTYPE':
+            required_evs_files.extend([f'{GRID2OBS_CONFIG_DIR}/RegridDataPlane_fcstCAM_PTYPE.conf',
+                                       point + '_PTYPE.conf',
+                                       'ush/cam/cam_stats_grid2obs_create_merged_ptype.py'])
+        elif catalog[variable]['definition'].get('var2_fcst_name'):
+            required_evs_files.append(point + '_VAR2.conf')
+    required_evs_files.extend(wcoss2_dependencies(env_setup))
+    required_evs_files = list(dict.fromkeys(required_evs_files))
+    files_cache = context.setdefault('files', {})
+    files_key = (evs_root, tuple(required_evs_files))
+    if files_key not in files_cache:
+        files_cache[files_key] = missing_dependencies(dict(evs_root=evs_root,
+                                                          required_evs_files=required_evs_files))
+    missing_evs = files_cache[files_key]
     return dict(
         experiment=e['name'], init_date=init.strftime('%Y%m%d'), cycle=init.strftime('%H'),
         fhr=fhr, vdate=valid.strftime('%Y%m%d'), vhour=valid.strftime('%H'),
@@ -551,19 +540,7 @@ def issues(s: dict) -> list[str]:
     if s['missing_evs']:
         errors.append(f"EVS files missing under {s['evs_root']}: {', '.join(s['missing_evs'])}")
     
-    env_setup = s['env_setup']
-    if not env_setup:
-        errors.append("No machine environment setup script configured")
-    elif not Path(env_setup).is_file():
-        errors.append(f"Environment setup script missing: {env_setup}")
-    
-    fix_root = s['fix_root']
-    if not fix_root:
-        errors.append("No EVS fix directory configured")
-    elif not Path(fix_root).is_dir():
-        errors.append(f"EVS fix directory missing: {fix_root}")
-    elif not (Path(fix_root) / 'masks').is_dir():
-        errors.append(f"EVS masks directory missing: {fix_root}/masks")
+    errors.extend(environment_issues(s))
     return errors
 
 
@@ -700,19 +677,7 @@ def stage(s: dict):
     manifest['forecast_stage_root'] = str(run / 'input')
     manifest['forecast_staged_by_set'] = staged_by_set
     manifest['obs_stage_root'] = str(run / 'input' / 'obsproc')
-    manifest['evs_fingerprints'] = {
-        x: hashlib.sha256((Path(s['evs_root']) / x).read_bytes()).hexdigest()
-        for x in s['required_evs_files']
-    }
-    git_sha = None
-    if (Path(s['evs_root']) / '.git').exists():
-        try:
-            git_sha = subprocess.check_output(
-                ['git', '-C', s['evs_root'], 'rev-parse', 'HEAD'],
-                text=True, stderr=subprocess.DEVNULL).strip()
-        except (OSError, subprocess.CalledProcessError):
-            pass
-    manifest['evs_git_sha'] = git_sha
+    manifest.update(provenance(s))
     target = run / 'manifest.json'
     target.write_text(json.dumps(manifest, indent=2)+'\n')
     print(
@@ -722,7 +687,7 @@ def stage(s: dict):
     return target
 
 
-def job_details(s: dict):
+def job_name(s: dict):
     
     if s.get("verification_case") == "severe":
         job_name = f"vr_sv{s['init_date'][4:]}{s['cycle']}_f{s['fhr']:03d}"
@@ -750,10 +715,7 @@ def job_details(s: dict):
             f"_f{s['fhr']:03d}"
         )
 
-    log_file = (
-        Path(s['run_dir']) / 'logs' / f'{job_name}.log'
-    )
-    return job_name, log_file
+    return job_name
 
 
 def write_job(s, manifest_path, info, folder):
@@ -761,13 +723,13 @@ def write_job(s, manifest_path, info, folder):
         "precip": "run_precip.sh", "snowfall": "run_snowfall.sh",
         "radar": "run_radar.sh", "severe": "run_severe.sh",
     }.get(s.get("verification_case"), "run_grid2obs.sh")
-    job_name, _ = job_details(s)
+    name = job_name(s)
     info['command'] = ['bash', str(REPO/'scripts/stats'/runner), str(manifest_path)]
     job = folder/'run.pbs'
     record = folder/'attempt.json'
     jc.atomic_json(record, info)
     r = s['resources']
-    lines = pbs_directives(r, job_name, folder/'run.log') + [
+    lines = pbs_directives(r, name, folder/'run.log') + [
         'set -euo pipefail',
         f'export OMP_NUM_THREADS={r["threads"]}',
         f'export VR_EVS_ROOT={shlex.quote(s["evs_root"])}',
@@ -857,6 +819,7 @@ def plan_tasks(cfg, canonical, config_path, args, machine, machine_path):
                             variables=task.get('variables',['APCP']),observation_mapping=False,
                             prepared_cache=prepared_root(cfg))
                 resolve_task(task,cfg.get('observations',{}))
+                task['required_evs_files'].extend(wcoss2_dependencies(task['env_setup']))
                 managed_layout(task,cfg)
                 needs.extend(requirements(task,cfg))
                 needs.extend(forecast_requirements(task,cfg))
@@ -916,9 +879,8 @@ def execute_requests(args, config_path, raw):
     identity = [jc.science(cfg) for cfg,_ in configs]
     identity = json.loads(json.dumps(identity, default=str))
     first=all_tasks[0][0]
-    from ush.task_state import _evs_revision
     evs=Path(first['evs_root'])
-    identity.append({'evs_root':str(evs),'evs_revision':_evs_revision(evs) if (evs/'.git').exists() else None,
+    identity.append({'evs_root':str(evs),'evs_revision':evs_revision(evs),
                      'env_setup':first.get('env_setup'),'fix_root':first.get('fix_root')})
     for task,_,_ in all_tasks:
         task.update(resources=resources, scratch=scratch)
@@ -1018,7 +980,7 @@ def main(argv=None):
         "--max-submit", 
         type=int,
         default=12,
-        help="Maximum PBS jobs to submit in one invocation default: 12)",
+        help="Maximum PBS jobs to submit in one invocation (default: 12)",
     )
     parser.add_argument('--force',action='store_true',help='Recompute previously completed tasks (plan, write-job, submit)')
     transfer = parser.add_mutually_exclusive_group()
