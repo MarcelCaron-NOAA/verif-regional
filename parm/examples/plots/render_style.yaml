@@ -1,0 +1,12 @@
+# Optional overrides for plot render RUN_DIRECTORY --style-overrides THIS_FILE.
+# Redraws cached plot-ready data without changing scientific settings.
+appearance:
+  dpi: 150
+  show_sample_sizes: false
+styles:
+  rrfs:
+    color: black
+    linewidth: 2
+  hrrr:
+    color: tab:red
+    linestyle: dashed

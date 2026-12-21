@@ -1,0 +1,23 @@
+# Build a 24-hour forecast SSPF from raw forecasts, then verify against SPC LSR and PPF.
+# Choose a past init date with both forecasts and reports available. A missing report is not zero events.
+# To prepare SSPF without observations, replace severe.spc with severe.prepare_only: true.
+name: severe
+models: [rrfs]
+dates:
+  by: init
+  start: '20261208'
+  end: '20261208'
+selection:
+  init_hours: [12]
+  forecast_hours: [24]
+verification:
+  severe:
+    spc:
+      products: [lsr, ppf]
+observations:
+  spc:
+    use_prepared: false
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

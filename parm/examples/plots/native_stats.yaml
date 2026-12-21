@@ -1,0 +1,39 @@
+# Run stats/multi_model.yaml first. Read only published verification results.
+# The second figure chooses just RRFS and an init-dependent lead schedule; NA selects unconditioned dewpoint.
+name: native_stats
+dataset_defaults:
+  source: verif_regional
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional/multi_model
+models: [rrfs, hrrr]
+dates:
+  by: init
+  start: '20261215'
+  end: '20261215'
+selection:
+  regions: [CONUS]
+  init_hours: [0]
+  forecast_hours: [12]
+plotting:
+  - type: fhrmean
+    family: grid2obs
+    observation: metar
+    variables: [TMP2m]
+    metrics: [RMSE]
+  - type: fhrmean
+    family: grid2obs
+    observation: metar
+    variables: [DPT2m]
+    metrics: [ME]
+    overrides:
+      models: [rrfs]
+      selection:
+        obs_thresholds: [NA]
+        init_hours: null
+        forecast_hours:
+          by: init
+          0: [6, 12]
+          12: [12]
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

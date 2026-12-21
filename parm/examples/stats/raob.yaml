@@ -1,0 +1,17 @@
+# Verify pressure-level temperature, height, humidity and vector wind against radiosondes.
+name: raob
+models: [rrfs]
+dates:
+  by: init
+  start: '20261215'
+  end: '20261215'
+selection:
+  init_hours: [0]
+  forecast_hours: [12]
+verification:
+  grid2obs:
+    raob: [TMP, HGT, SPFH, UGRD_VGRD]
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

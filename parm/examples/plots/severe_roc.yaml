@@ -1,0 +1,41 @@
+# Pooled-count surrogate severe ROC at F024, plus frequency bias by forecast hour.
+# SSPF is a readable alias for the EVS field; 0.05 is a 5% probability.
+name: severe_roc
+dataset_defaults:
+  source: evs
+  root: /lfs/h1/ops/prod/com/evs/v2.0/stats/cam
+models: [rrfs, hrrr]
+dates:
+  by: init
+  start: '20261101'
+  end: '20261130'
+selection:
+  regions: [CONUS]
+  init_hours: [12]
+  forecast_hours: [24]
+plotting:
+  - type: roc
+    family: severe
+    observation: lsr
+    variables: [SSPF]
+    line_type: PCT
+    verification_grid: G211
+    overrides:
+      selection:
+        interp_methods: [NEAREST]
+  - type: fhrmean
+    family: severe
+    observation: lsr
+    variables: [SSPF]
+    metrics: [FBIAS]
+    line_type: NBRCTC
+    overrides:
+      selection:
+        interp_methods: [NBRHD_SQUARE]
+        neighborhood_widths: [1]
+        thresholds: ['>=0.05']
+        forecast_hours: [24, 36, 48]
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

@@ -1,0 +1,41 @@
+# Illustrative retrospective configuration; replace placeholder forecast roots.
+name: retrospective_comparison
+models:
+  rrfs_ctl:
+    verification_profile: rrfs
+    input:
+      root: /path/to/control
+  rrfs_expr:
+    verification_profile: rrfs
+    input:
+      root: /path/to/experiment
+      templates:
+        surface: 'surface/{init_date}/{cycle}/f{fhr:03d}.grib2'
+        pressure: 'pressure/{init_date}/{cycle}/f{fhr:03d}.grib2'
+    overrides:
+      selection:
+        forecast_hours: [12, 24]
+dates:
+  by: valid
+  days:
+    - '20240506'
+    - {start: '20240508', end: '20240510'}
+selection:
+  domain: conus
+  init_hours: [0, 12]
+  valid_hours: [0, 6, 12, 18]
+  forecast_hours: {start: 6, end: 24, step: 6}
+verification:
+  grid2obs:
+    metar: [TMP2m, DPT2m]
+    raob: [TMP, HGT, SPFH]
+observations:
+  prepbufr:
+    metar_source: nam
+  prepared_cache: true
+archive:
+  root: /lfs/h2/emc/vpppg/noscrub/${USER}/verif-regional-inputs
+output:
+  root: /lfs/h2/emc/stmp/${USER}/vr_configuration
+machine:
+  profile: ../../../../parm/machines/wcoss2.yaml

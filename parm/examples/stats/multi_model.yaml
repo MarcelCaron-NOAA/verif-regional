@@ -1,0 +1,33 @@
+# Four model/cycle/lead tasks. HRRR overrides the common RRFS selection.
+# Both use the same prepared-observation cache. Run plots/native_stats.yaml after completion.
+name: multi_model
+models:
+  rrfs: {}
+  hrrr:
+    overrides:
+      selection:
+        init_hours: [0]
+        forecast_hours: [12]
+dates:
+  by: init
+  start: '20261215'
+  end: '20261215'
+selection:
+  forecast_hours:
+    by: init
+    0: [6, 12]
+    12: [12]
+verification:
+  grid2obs:
+    metar: [TMP2m, DPT2m]
+observations:
+  prepared_cache: true
+resources:
+  memory: 100gb
+  walltime: 02:00:00
+  cpus: 1
+  threads: 1
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml

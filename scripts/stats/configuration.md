@@ -7,10 +7,11 @@ verification commands still work. Use `stats list-settings`, `stats
 list-variables --model rrfs --obs metar`, `plot list settings`,
 `plot list variables` and `plot inspect REQUEST.yaml` for help.
 
-Start with `parm/examples/configuration/stats_minimal.yaml` and
-`plot_minimal.yaml`. The examples in that directory progress to custom
-forecast and STAT file layouts, shared and model-specific settings, explicit
-raw observations and historical retrieval. Placeholder paths are illustrative.
+Start with [stats/metar.yaml](../../parm/examples/stats/metar.yaml) and
+[plots/minimal_evs.yaml](../../parm/examples/plots/minimal_evs.yaml). See the
+[examples guide](../../parm/examples/README.md) for custom forecast and STAT
+file layouts, shared and model-specific settings, raw observations and retro
+retrieval. Placeholder paths are illustrative.
 Review dates and file availability on your machine before submitting.
 
 ## Naming and common sections

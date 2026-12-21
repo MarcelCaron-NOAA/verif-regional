@@ -1,0 +1,23 @@
+# CONUS radar reflectivity and echo top. Require EVS-prepared MRMS here.
+# Remove use_prepared for automatic fallback, or set false to prepare raw observations.
+# For Alaska, use domain: ak and variables: [REFC].
+name: radar
+models: [rrfs]
+dates:
+  by: init
+  start: '20261215'
+  end: '20261215'
+selection:
+  init_hours: [0]
+  forecast_hours: [12]
+verification:
+  radar:
+    mrms:
+      variables: [REFC, RETOP]
+observations:
+  mrms:
+    use_prepared: true
+output:
+  root: /lfs/h2/emc/stmp/${USER}/verif-regional
+machine:
+  profile: ../../machines/wcoss2.yaml
