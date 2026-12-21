@@ -22,7 +22,7 @@ OBS_GROUPS = {'prepbufr':{'root','metar_source'},
               'mrms':{'raw_root','prepared_root','use_prepared','input_accumulation_hours'},
               'spc':{'raw_root','prepared_root','use_prepared','outlook_root'}}
 TOP = {'name','models','dates','selection','verification','input','observations',
-       'output','machine','environment','archive','experiment','model','forecast'}
+       'output','machine','environment','archive','experiment','model','forecast','resources','scratch'}
 
 
 def input_settings(value, where):
@@ -108,6 +108,8 @@ def resolve(filename, raw, command):
     cfg=deepcopy(raw)
     keys(cfg,TOP,'verification request')
     parent=Path(filename).resolve().parent
+    from ush.job_config import normalize_request
+    normalize_request(cfg,parent)
     for group,allowed in [('output',{'root','severe_source'}),('machine',{'profile'}),
                           ('environment',{'setup_script','fix_root'}),('archive',{'root','cache','forecasts'})]:
         if group in cfg: keys(cfg[group],allowed,group)

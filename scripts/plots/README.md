@@ -9,17 +9,23 @@ They are examples, not confirmed data-availability cases.
 - `plot list settings`: quick reference to the configuration keys.
 - `plot list variables`: list built-in variable definitions by verification family, observation and MET line type; `list metrics`, `list types`, and `list families` show supported vocabulary.
 - `plot resolve REQUEST.yaml`: resolved configuration (including built-in definitions).
-- `plot plan REQUEST.yaml`: inexpensive dry run of request settings, output-name conflicts, machine profile (if specified), and file discovery. The final summary separates warnings, errors and submission blockers (existing experiment paths); errors and blockers return a nonzero status without changing existing output. No STAT payloads are read. Not a guarantee of record availability or equalization. Optional before submission; submission also checks request semantics and PBS settings.
+- `plot plan REQUEST.yaml`: inexpensive dry run of request settings, output-name conflicts, machine profile (if specified), and file discovery. The final summary separates warnings, errors and submission blockers (incompatible or untracked experiment paths); errors and blockers return a nonzero status without changing existing output. No STAT payloads are read. Not a guarantee of record availability or equalization. Optional before submission; submission also checks request semantics and PBS settings.
 - `plot inspect REQUEST.yaml`: native thresholds, display units, field/level pairs, interpolation and counts from up to three files per dataset/family (loads the configured machine environment if MET is not already available). It ignores threshold filters; `--all-files` scans every discovered file. Sampled inventory is not exhaustive. If the request is too restrictive, use `plot inspect REQUEST.yaml --available` to list field/level/observation/interpolation combinations without record filters (the YAML still supplies the model list, family and file-discovery window). This inventory groups thresholds and masks; normal inspection shows actual threshold values.
 - `plot run REQUEST.yaml`: process and render locally in a loaded MET/Python environment.
-- `plot submit REQUEST.yaml`: PBS job using the existing machine profile and CAM plots environment.
+- `plot submit REQUEST.yaml`: submit or resume the PBS job using the configured machine profile and CAM plots environment.
+- `plot status REQUEST.yaml`: report tracked execution state and query PBS for active/uncertain attempts.
 - `plot aggregate REQUEST.yaml`: produce plot-ready CSVs without figures.
 - `plot render OUTPUT_RUN --output NEW_DIRECTORY --style-overrides STYLE.yaml`: redraw cached data;
   optional overrides are restricted to `appearance`, `styles`, and dataset `labels`.
 
-The output run directory contains resolved configuration, per-figure CSVs, input
-file provenance and a manifest. Existing output directories are not overwritten.
-An incomplete run has no completed manifest; use a new name to retry. Both the run directory and its `.submission` sibling are protected against accidental reuse. PBS job names include the experiment name (abbreviated if long).
+The experiment directory has `plots/` (figures), `plot_data/` (aggregated CSVs),
+and `jobs/` (configuration, status, manifest and numbered attempts). A completed
+request is skipped by default; confirmed failures are retried using new scratch.
+Pass `--force` to deliberately recompute a completed request with unchanged
+scientific settings. Legacy results remain readable by `plot render`, but
+untracked legacy directories are not automatically adopted. See
+[job management](../stats/job_management.md). PBS names include the experiment
+name (abbreviated if long).
 
 ## Configuration conventions
 
@@ -49,8 +55,10 @@ source is explicitly chosen. All sources share the same scientific reader.
 A model key selects its MODEL by default; `use_name` optionally selects a
 different model's records. `label` affects only the legend. Different series
 may use the same MODEL with different roots or time shifts. Native discovery
-filters by model identity and rejects mixing unrelated request names at a broad
-root. Explicit files should contain only the requested family's records or
+filters by model identity and reads committed STAT manifests only for new runs.
+Legacy manifest-owned work directories remain supported with a warning because
+their completion cannot be verified. Mixing legacy and managed output for
+the same experiment is rejected, as is mixing unrelated request names at a broad root. Explicit files should contain only the requested family's records or
 distinguish them unambiguously through metadata.
 For initialization-date requests over valid-date archive filenames, the file
 search window is calculated from the requested initialization hours and forecast

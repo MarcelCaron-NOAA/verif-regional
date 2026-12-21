@@ -25,7 +25,7 @@ DATASET_KEYS = {'source','root','files','template','model','file_model','label',
                 'desc','valid_search_days'}
 LAYER_KEYS = {'name','datasets','dataset_defaults','dataset_definitions','dates','selection',
               'plots','output','machine','processing','appearance','runtime','presets',
-              'styles','variable_names','variable_definitions','region_names','observation_names'}
+              'styles','variable_names','variable_definitions','region_names','observation_names','resources','scratch'}
 EVS_TEMPLATE = '{model}.{valid?fmt=%Y%m%d}/evs.stats.{model}.atmos.{family}.v{valid?fmt=%Y%m%d}.stat'
 
 
@@ -99,6 +99,8 @@ def read(pathname):
     rename(obj,'models','datasets',str(p))
     rename(obj,'plotting','plots',str(p))
     keys(obj,LAYER_KEYS,str(p))
+    from ush.job_config import normalize_request
+    normalize_request(obj,p.parent)
     if 'dataset_defaults' in obj:
         dataset(obj['dataset_defaults'],p.parent,'dataset_defaults')
     for section in ('datasets','dataset_definitions'):

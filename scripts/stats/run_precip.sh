@@ -133,7 +133,7 @@ esac
 export COMOUTsmall="$VR_RUN_DIR/comout"
 export MET_PLUS_OUT="$DATA/precip/METplus_output"
 export MET_CONFIG_OVERRIDES=""
-export OMP_NUM_THREADS=1
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 
 # Execute only the requested forecast case.
 export FHR_START="$FHR"

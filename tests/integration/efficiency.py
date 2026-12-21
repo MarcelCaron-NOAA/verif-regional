@@ -14,11 +14,15 @@ import yaml
 def compare(root, mode):
     if mode == 'plots':
         a, b = [root/name/'ptype' for name in ('before', 'after')]
-        for filename in ('manifest.json',):
-            if json.loads((a/filename).read_text()) != json.loads((b/filename).read_text()):
-                raise RuntimeError('Plot manifests differ; check input discovery and metadata')
+        def manifest(path):
+            p=path/'jobs/manifest.json'
+            obj=json.loads((p if p.exists() else path/'manifest.json').read_text())
+            return {key:obj[key] for key in ('schema_dir','inputs','entries','aggregation_complete')}
+        if manifest(a) != manifest(b):
+            raise RuntimeError('Plot manifests differ; check input discovery and metadata')
         def data(path):
-            return {p.name:p.read_bytes() for p in (path/'data').glob('*.csv')}
+            directory=path/'plot_data'
+            return {p.name:p.read_bytes() for p in (directory if directory.exists() else path/'data').glob('*.csv')}
         before = data(a)
         if not before or before != data(b):
             raise RuntimeError('Missing or different plot-ready CSVs')
@@ -26,9 +30,12 @@ def compare(root, mode):
     else:
         def records(name):
             paths = sorted((root/'stats').glob(name+'_*'))
+            managed=root/'stats'/name
+            if managed.is_dir(): paths=[managed]
             if len(paths) != 1:
                 raise RuntimeError(f'Expected one run for {name}, found {paths}')
-            rows = Counter(tuple(line.split()) for file in paths[0].joinpath('work').rglob('*.stat')
+            stats=[p for case in paths[0].glob('stats/*/*') if case.is_dir() for p in case.rglob('*.stat')] if managed.is_dir() else list(paths[0].joinpath('work').rglob('*.stat'))
+            rows = Counter(tuple(line.split()) for file in stats
                            for line in file.read_text().splitlines()
                            if line.strip() and line.split()[0] != 'VERSION')
             if not rows:
@@ -40,7 +47,8 @@ def compare(root, mode):
             if rows != original:
                 raise RuntimeError(f'{name}: {sum((original-rows).values())} missing, '
                                    f'{sum((rows-original).values())} extra or different STAT records')
-            cache = [json.loads(line) for line in (path/'work/prepared_observations.jsonl').read_text().splitlines()]
+            logs=list(path.glob('jobs/*/*/attempts/*/prepared_observations.jsonl')) or [path/'work/prepared_observations.jsonl']
+            cache = [json.loads(line) for line in logs[-1].read_text().splitlines()]
             if len(cache) != 1 or cache[0]['reused'] is not hit:
                 raise RuntimeError(f'Unexpected {name} cache result: {cache}')
             print(f'PASS: {name}, {sum(rows.values())} exact STAT records; cache reused={hit}')
@@ -52,10 +60,16 @@ def generate(args):
     dest = args.directory.resolve()
     profile = repo/'parm/machines/wcoss2.yaml'
     machine = yaml.safe_load(profile.read_text())
+    resources = machine.get('resources',machine)
     evs = repo/'evs'
     if not (base/'drivers/driver.py').is_file() or not (evs/'versions/run.ver').is_file():
         raise ValueError('Need baseline worktree and initialized EVS submodule in current repository')
     dest.mkdir(parents=True,exist_ok=False,mode=0o700)
+    old_profile=dest/'baseline_machine.yaml'
+    old_machine=dict(machine, **resources)
+    old_machine.pop('resources',None)
+    old_machine['environment']=dict(machine['environment'],setup_script=str((profile.parent/machine['environment']['setup_script']).resolve()))
+    old_profile.write_text(yaml.safe_dump(old_machine))
     def q(path): return quote(str(path))
     def write(name, cfg):
         out = dest/(name+'.yaml')
@@ -64,9 +78,9 @@ def generate(args):
     def pbs(mode, body):
         job = dest/(mode+'.pbs')
         job.write_text('\n'.join([
-            '#!/usr/bin/env bash', f'#PBS -N vr_eff_{mode}',f'#PBS -A {machine["account"]}',
-            f'#PBS -q {machine["queue"]}',f'#PBS -l select=1:ncpus=1:ompthreads=1:mem={machine["memory"]}',
-            f'#PBS -l walltime={machine["walltime"]}', '#PBS -j oe',f'#PBS -o {dest/mode}.log',
+            '#!/usr/bin/env bash', f'#PBS -N vr_eff_{mode}',f'#PBS -A {resources["account"]}',
+            f'#PBS -q {resources["queue"]}',f'#PBS -l select=1:ncpus=1:ompthreads=1:mem={resources["memory"]}',
+            f'#PBS -l walltime={resources["walltime"]}', '#PBS -j oe',f'#PBS -o {dest/mode}.log',
             'set -eo pipefail','export OMP_NUM_THREADS=1', *body,
             f'python {q(Path(__file__).resolve())} compare {q(dest)} {mode}', ''
         ]))
@@ -84,7 +98,7 @@ def generate(args):
                                   forecast_hours=dict(start=3,end=48,step=3)),
                    plots=[dict(type='perfdiag',family='grid2obs',observation='metar',
                                variables=['PTYPE'],interp_methods=['BILIN'])],
-                   output=dict(root=str(dest/name)),machine=dict(profile=str(profile)))
+                   output=dict(root=str(dest/name)),machine=dict(profile=str(old_profile if tree==base else profile)))
         path = write('plot_'+name,cfg)
         subprocess.run([sys.executable,str(tree/'drivers/driver.py'),'plot','plan',str(path)],check=True)
         body.extend([f'echo "========== PLOT {name} =========="',
@@ -96,13 +110,13 @@ def generate(args):
                                    cycle=0,forecast_hour=12),
                    verification=dict(grid2obs=dict(observations=['metar'],variables=['TMP2m','DPT2m'])),
                    input=dict(root=machine['paths']['forecast_roots']['rrfs']),observations=dict(root='auto'),
-                   output=dict(root=str(dest/'stats')),machine=dict(profile=str(profile)))
+                   output=dict(root=str(dest/'stats')),machine=dict(profile=str(old_profile if tree==base else profile)))
         if name!='baseline':
             cfg['observations']['prepared_cache'] = str(dest/'prepared')
         path = write('stats_'+name,cfg)
         subprocess.run([sys.executable,str(tree/'drivers/driver.py'),'write-job',str(path),
                         '--evs-root',str(evs)],check=True)
-        jobs = sorted((dest/'stats').glob(name+'_*'+'/jobs/run.pbs'))
+        jobs = sorted((dest/'stats').glob(name+'_*'+'/jobs/run.pbs')) + sorted((dest/'stats'/name).glob('jobs/*/*/attempts/*/run.pbs'))
         if len(jobs)!=1:
             raise RuntimeError(f'Expected one staged job for {name}, found {jobs}')
         body.extend([f'echo "========== STATS {name} =========="',

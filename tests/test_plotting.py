@@ -63,11 +63,11 @@ class PlotTests(unittest.TestCase):
     def test_pipeline_all_types(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp); cfg=resolve(fixture(root)); run(cfg,'run')
-            out=root/'output/test'; manifest=json.loads((out/'manifest.json').read_text())
+            out=root/'output/test'; manifest=json.loads((out/'jobs/manifest.json').read_text())
             self.assertEqual(len(manifest['entries']),8)
-            self.assertEqual(len(list((out/'figures').glob('*.png'))),8)
+            self.assertEqual(len(list((out/'plots').glob('*.png'))),8)
             fhr=next(e for e in manifest['entries'] if e['spec']['type']=='fhrmean')
-            df=pd.read_csv(out/'data'/f'{fhr["name"]}.csv')
+            df=pd.read_csv(out/'plot_data'/f'{fhr["name"]}.csv')
             self.assertEqual(set(df.DATASET_ID),{'control','experiment'})
             self.assertEqual(df.query('DATASET_ID=="control" and X==12').VALUE.iloc[0],2.)
             self.assertTrue((df.FORECAST_COUNT==2).all())
@@ -154,7 +154,7 @@ class PlotTests(unittest.TestCase):
                               variables=['DPT2m'],metrics=['ME'],forecast_hours=[12,24])]
             request.write_text(yaml.safe_dump(raw))
             cfg=resolve(request); run(cfg,'aggregate')
-            entries=json.loads((root/'output/test/manifest.json').read_text())['entries']
+            entries=json.loads((root/'output/test/jobs/manifest.json').read_text())['entries']
             self.assertEqual(len(entries),3)
             for entry in entries:
                 threshold=entry['meta']['OBS_THRESH']
@@ -170,7 +170,7 @@ class PlotTests(unittest.TestCase):
             raw['plots'][0]['obs_thresholds']=['NA']
             request.write_text(yaml.safe_dump(raw))
             run(resolve(request),'aggregate')
-            entries=json.loads((root/'output/unconditioned/manifest.json').read_text())['entries']
+            entries=json.loads((root/'output/unconditioned/jobs/manifest.json').read_text())['entries']
             self.assertEqual(len(entries),1)
             self.assertEqual(entries[0]['meta']['OBS_THRESH'],'NA')
 
@@ -214,9 +214,9 @@ class PlotTests(unittest.TestCase):
             cfg['plots']=[dict(type='fhrmean',family='grid2obs',observation='metar',variables=['TMP2m'],metrics=['FBAR_OBAR'],forecast_hours=[12,24])]
             cfg['processing']['confidence_intervals'].update(enabled=True,min_samples=2,repetitions=50)
             run(cfg,'run')
-            out=root/'output/test'; manifest=json.loads((out/'manifest.json').read_text())
+            out=root/'output/test'; manifest=json.loads((out/'jobs/manifest.json').read_text())
             self.assertEqual(len(manifest['entries']),1)
-            df=pd.read_csv(out/'data'/f'{manifest["entries"][0]["name"]}.csv')
+            df=pd.read_csv(out/'plot_data'/f'{manifest["entries"][0]["name"]}.csv')
             self.assertEqual(set(df.METRIC),{'FBAR','OBAR'})
             self.assertTrue(np.allclose(df.CI_LOWER,df.VALUE))
             self.assertTrue(np.allclose(df.CI_UPPER,df.VALUE))
@@ -620,10 +620,10 @@ class PlotTests(unittest.TestCase):
                     rows.append(' '.join(parts[:24]+['100','3','4','2','3','20','32','25']))
                 stat.write_text(stat.read_text()+'\n'.join(rows)+'\n')
             run(cfg,'run')
-            out=root/'output/test'; manifest=json.loads((out/'manifest.json').read_text())
+            out=root/'output/test'; manifest=json.loads((out/'jobs/manifest.json').read_text())
             self.assertEqual(len(manifest['entries']),2)
             for entry in manifest['entries']:
-                data=pd.read_csv(out/'data'/f'{entry["name"]}.csv')
+                data=pd.read_csv(out/'plot_data'/f'{entry["name"]}.csv')
                 self.assertTrue(np.allclose(data[data.METRIC=='ME'].VALUE,np.sqrt(32)-5))
                 self.assertTrue(np.allclose(data[data.METRIC=='BCRMSE'].VALUE,np.sqrt(15)))
             raw['datasets']['control']['init_hour_shift']=-3

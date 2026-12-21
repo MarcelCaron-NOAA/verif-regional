@@ -30,7 +30,7 @@ verification:
     prepare_only: true
 ```
 
-Look for the printed SSPF path under work/sspf. The existing prepared reader expects the EVS archive naming convention. A custom model ID may need a symlink into that layout for subsequent reuse.
+The final SSPF is published under `output.root/name/products/model/case/`; the runner's printed intermediate path under scratch work/sspf may be removed on success. The existing prepared reader expects the EVS archive naming convention. A custom model ID may need a symlink into that layout for subsequent reuse.
 
 Raw radar uses the nearest observation within 15 minutes, earlier on ties, and the EVS regridding configuration. Severe uses the SPC report date at the start of the 12Z–12Z window. If either requested LSR or PPF product is missing, prepare the requested pair together. A missing report file blocks verification. Empty reports never imply an all-zero field. For CONUS radar and severe jobs the planner lists the three relevant outlook dates. Missing optional issues leave the remaining regions in place. The upstream helper processes its full grid set. Supply the EVS fix masks for those grids. If EVS produces no masks, a readable categorical shapefile with zero records or only "No Thunderstorms Forecast" labels is skipped. Other unexplained missing masks stop the job.
 
