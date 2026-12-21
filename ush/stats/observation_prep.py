@@ -102,6 +102,7 @@ def outlooks(task, obs, valid, use_prep):
     if any('archive' in i for i in task['outlooks']):
         task['required_evs_files'].extend(['ush/cam/evs_prep_spc_otlk.py',
                                            'ush/cam/cam_util.py',
+                                           'ush/cam/string_template_substitution.py',
                                            f'{PREP}/severe/GenVxMask_SPC_OTLK.conf'])
 
 

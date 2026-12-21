@@ -165,8 +165,8 @@ class ConfigurationTests(unittest.TestCase):
     def test_multi_model_grid2obs_preflight_and_stage(self):
         raw=self.stats_config()
         p=self.write('stats.yaml',raw)
-        evs=os.getenv('VERIF_REGIONAL_EVS_ROOT')
-        if not evs or not (Path(evs)/'ush/cam').is_dir(): self.skipTest('EVS tree unavailable')
+        evs=os.getenv('VERIF_REGIONAL_EVS_ROOT',str(driver.REPO/'evs'))
+        if not (Path(evs)/'ush/cam').is_dir(): self.skipTest('EVS tree unavailable')
         for model,leads in [('ctl',[6,12]),('expr',[12])]:
             for lead in leads:
                 f=self.root/model/f'rrfs.20261215/00/rrfs.t00z.2dfld.3km.f{lead:03d}.conus.grib2'

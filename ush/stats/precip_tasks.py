@@ -2,14 +2,13 @@
 """Plan input dependencies for EVS CAM precipitation verification."""
 
 import datetime as dt
-import hashlib
 import json
 import os
 import re
 from pathlib import Path
-import subprocess
 
 from ush.model_profiles import regional_template, validate_member
+from ush.stats.evs_dependencies import environment_issues, missing_dependencies, provenance
 
 # EVS-supported precipitation combinations implemented by this runner.
 ACCUMULATIONS = (1, 3, 24)
@@ -386,7 +385,7 @@ def show_precip_plan(task):
     )
     print(f"Valid:   {task['vdate']} {task['vhour']}Z")
 
-    problems = list(task.get("field_issues", []))
+    problems = list(task.get("field_issues", [])) + environment_issues(task)
 
     if task["model"] == "rrfs" and task["domain"] != "conus":
         config = Path(task["evs_root"]) / task["required_evs_files"][0]
@@ -427,10 +426,8 @@ def show_precip_plan(task):
     )
     print("Runtime: Not checked during planning")
 
-    for relative in task["required_evs_files"]:
-        path = Path(task["evs_root"]) / relative
-        if not path.is_file():
-            problems.append(f"Missing EVS dependency: {path}")
+    for relative in missing_dependencies(task):
+        problems.append(f"Missing EVS dependency: {Path(task['evs_root']) / relative}")
 
     if problems:
         print("\nPreflight issues:")
@@ -503,21 +500,7 @@ def stage_precip_task(task):
     manifest["forecast_stage_root"] = str(fcst_root)
     manifest[f"{obs_type}_stage_root"] = str(obs_root)
 
-    manifest["evs_fingerprints"] = {
-        path: hashlib.sha256(
-            (Path(task["evs_root"]) / path).read_bytes()
-        ).hexdigest()
-        for path in task["required_evs_files"]
-    }
-
-    try:
-        manifest["evs_git_sha"] = subprocess.check_output(
-            ["git", "-C", task["evs_root"], "rev-parse", "HEAD"],
-            text=True,
-            stderr=subprocess.DEVNULL,
-        ).strip()
-    except (OSError, subprocess.CalledProcessError):
-        manifest["evs_git_sha"] = None
+    manifest.update(provenance(task))
 
     target = run / "manifest.json"
     target.write_text(json.dumps(manifest, indent=2) + "\n")

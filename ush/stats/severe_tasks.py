@@ -3,6 +3,7 @@ import datetime as dt
 import re
 from pathlib import Path
 
+from ush.stats.evs_dependencies import environment_issues, missing_dependencies
 from ush.model_profiles import get_staging_template, validate_member
 from ush.stats.observation_prep import show_outlooks
 from ush.stats.precip_tasks import expanded_path, nonempty_file, stage_precip_task
@@ -145,7 +146,7 @@ def show_severe_plan(task):
         print(f"Verify:  CONUS SSPF vs {', '.join(task['severe_products']).upper()} (G211)")
     print(f"Window:  {task['accum_begin']} to {task['accum_end']} UTC")
     print(f"Forecast source: {task['severe_source']}")
-    problems = list(task.get("field_issues", []))
+    problems = list(task.get("field_issues", [])) + environment_issues(task)
     seen = set()
     for label, items in [('Forecast', task['forecast_inputs']), ('Prepared SPC', task['spc_inputs'])]:
         for item in items:
@@ -161,9 +162,8 @@ def show_severe_plan(task):
     mask = Path(task.get('fix_root', '')) / 'masks/Bukovsky_G211_CONUS.nc'
     if task['severe_products'] and not nonempty_file(mask):
         problems.append(f'Missing EVS fixed mask: {mask}')
-    for relative in task['required_evs_files']:
-        if not (Path(task['evs_root']) / relative).is_file():
-            problems.append(f'Missing EVS dependency: {relative}')
+    for relative in missing_dependencies(task):
+        problems.append(f"Missing EVS dependency: {Path(task['evs_root']) / relative}")
     print(f"Output:  {task['run_dir']}")
     print('Runtime: Not checked during planning')
     if problems:

@@ -26,11 +26,11 @@ missing CCPA and NOHRSC roots default to the machine's local operational
 roots before checking the cache.
 
 ```bash
-python drivers/driver.py fetch request.yaml          # offline preview
-python drivers/driver.py fetch request.yaml --pbs    # one PBS transfer job
+python drivers/driver.py stats fetch request.yaml          # offline preview
+python drivers/driver.py stats fetch request.yaml --pbs    # one PBS transfer job
 # Wait for it to finish successfully.
-python drivers/driver.py plan request.yaml
-python drivers/driver.py submit request.yaml
+python drivers/driver.py stats plan request.yaml
+python drivers/driver.py stats submit request.yaml
 ```
 
 `fetch` without a flag makes no HPSS calls and writes no files. It lists

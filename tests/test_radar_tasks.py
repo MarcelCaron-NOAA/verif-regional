@@ -7,7 +7,6 @@ import tempfile
 import unittest
 
 from ush.stats.radar_tasks import build_radar_task, radar_request, show_radar_plan, stage_radar_task
-from ush.task_state import ensure_safe_run
 
 
 class RadarTaskTest(unittest.TestCase):
@@ -84,7 +83,7 @@ class RadarTaskTest(unittest.TestCase):
         self.assertEqual(show_radar_plan(task), [])
         manifest = stage_radar_task(task)
         info = json.loads(manifest.read_text())
-        ensure_safe_run(task)
+        self.assertEqual(stage_radar_task(task), manifest)
         self.assertTrue((Path(info['mrms_stage_root']) / task['mrms_inputs'][0]['relative']).is_symlink())
         fake = self.root / 'bin/run_metplus.py'
         create(fake, '''#!/usr/bin/env bash

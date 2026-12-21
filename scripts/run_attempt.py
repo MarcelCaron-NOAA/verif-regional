@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from ush import job_control as jc
+from ush.stats.evs_dependencies import verify_staged_dependencies
 
 
 def has_stat_records(path):
@@ -84,6 +85,10 @@ def execute(info, callback=None):
         if not Path(info['scratch']).is_dir():
             raise RuntimeError('Scratch directory is missing; submit again to create a new attempt')
         if callback is None:
+            if info['kind'] == 'stats':
+                verify_staged_dependencies(jc.read_json(Path(info['scratch'])/'manifest.json'))
+            elif info.get('evs_dependency_record'):
+                verify_staged_dependencies(info['evs_dependency_record'])
             subprocess.run(info['command'], check=True)
         else:
             callback()

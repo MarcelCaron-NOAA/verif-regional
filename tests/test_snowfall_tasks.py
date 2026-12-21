@@ -4,7 +4,6 @@ import unittest
 from pathlib import Path
 
 from ush.stats.snowfall_tasks import build_snowfall_task, snowfall_request, stage_snowfall_task, CATALOG
-from ush.task_state import ensure_safe_run
 
 
 class SnowfallTaskTest(unittest.TestCase):
@@ -55,7 +54,7 @@ class SnowfallTaskTest(unittest.TestCase):
         manifest = json.loads(stage_snowfall_task(task).read_text())
         self.assertEqual(manifest['obs_acc'], 24)
         self.assertTrue((Path(manifest['nohrsc_stage_root']) / task['nohrsc_inputs'][0]['relative']).is_symlink())
-        ensure_safe_run(task)
+        self.assertEqual(json.loads(stage_snowfall_task(task).read_text()), manifest)
 
     def test_invalid_valid_hour_and_variable(self):
         with self.assertRaisesRegex(ValueError, '12Z'):
