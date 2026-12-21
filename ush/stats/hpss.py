@@ -282,8 +282,8 @@ def fetch(args, cfg, machine, needs):
     print(f'Archive cache: {root}\n{len(pending)} lookups needed (local and cached selections already resolved)')
     for req in pending[:12]:
         print('  ', req['relative'], req.get('variable', ''), req.get('valid', ''))
-    if not args.pbs and not args.execute:
-        print('Offline preview. Use fetch REQUEST.yaml --pbs to submit a transfer.')
+    if args.preview:
+        print('Offline preview. Run stats fetch REQUEST.yaml without --preview to submit a transfer.')
         return 0
     if not requests:
         print('No archive transfer needed for the requested inputs.')
@@ -299,7 +299,7 @@ def fetch(args, cfg, machine, needs):
     if any(not isinstance(p, str) or not re.fullmatch(r'/[\w./-]+', p)
            for p in [base, *forecast_roots.values()]):
         raise ValueError('Invalid machine runhistory root')
-    if machine.get('scheduler') != 'pbs' and args.pbs:
+    if machine.get('scheduler') != 'pbs' and not args.execute:
         raise ValueError('Transfer job submission currently supports PBS only; use --execute on a transfer node')
     if args.execute:
         old = os.umask(0o077)
@@ -325,7 +325,7 @@ def fetch(args, cfg, machine, needs):
     log = logdir / ('vr_fetch_' + dt.datetime.now(dt.timezone.utc).strftime('%Y%m%d%H%M%S%f') + '.log')
     driver = Path(__file__).resolve().parents[2] / 'drivers/driver.py'
     config = args.config.resolve()
-    command = [sys.executable, str(driver), 'fetch', str(config), '--execute']
+    command = [sys.executable, str(driver), 'stats', 'fetch', str(config), '--execute']
     if args.evs_root:
         command.extend(['--evs-root', str(Path(args.evs_root).resolve())])
     digest = hashlib.sha256(config.read_bytes()).hexdigest()

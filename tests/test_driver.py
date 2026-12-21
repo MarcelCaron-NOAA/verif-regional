@@ -28,6 +28,30 @@ class DriverTest(unittest.TestCase):
             self.assertEqual(driver.main(['plan', 'test.yaml']), 0)
             plan.assert_called_once_with(task, check_field=False)
 
+    def test_model_specific_pbs_display_names(self):
+        task=dict(experiment='shun',forecast_id='rrfs_baseline',case='2024050800_f006_raob',
+                  domain='conus',fhr=6)
+        baseline=driver.job_name(task)
+        getkf=driver.job_name(dict(task,forecast_id='rrfs_getkf'))
+        self.assertTrue(baseline.startswith('vr_basf006_'))
+        self.assertTrue(getkf.startswith('vr_getf006_'))
+        self.assertNotEqual(baseline,getkf)
+        self.assertLessEqual(len(baseline),15)
+        self.assertNotEqual(baseline,driver.job_name(dict(task,case='2024050900_f006_raob')))
+
+    def test_fetch_preview_option(self):
+        with patch.object(driver,'read_yaml',return_value={}), \
+                patch.object(driver,'execute_requests',return_value=0) as execute:
+            self.assertEqual(driver.main(['stats','fetch','x.yaml','--preview']),0)
+            self.assertTrue(execute.call_args[0][0].preview)
+            self.assertEqual(driver.main(['stats','fetch','x.yaml']),0)
+            self.assertFalse(execute.call_args[0][0].preview)
+
+    def test_compact_pressure_inventory_diagnostic(self):
+        result=driver.check_field('unused',{'definition':{
+            'var1_fcst_name':'TMP','var1_fcst_levels':"'P1000, P925, P850, P500'"}})
+        self.assertEqual(result,'not checked (multi-level selection: 4 pressure levels)')
+
     def test_date_math(self):
         initial, valid, lead = driver.time_case(dict(
             model='rrfs', domain='conus', verification='grid2obs_metar_tmp2m',

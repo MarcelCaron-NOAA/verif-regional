@@ -77,7 +77,23 @@ def discrete_axis(ax, xs, labels=None, orientation='x', max_labels=15, numeric_m
     xs=list(xs); stride=max(1,int(np.ceil(len(xs)/max_labels)))
     labels=labels or [number(x) for x in xs]
     major=xs[::stride]
-    if fit_labels and len(xs)>1:
+    if fit_labels and orientation=='y' and len(xs)>1:
+        # Log pressure coordinates compress near the surface. Thin on the
+        # actual physical axis rather than at a constant pressure increment.
+        positions=ax.transData.transform(np.column_stack((np.ones(len(xs)),xs)))[:,1]*72/ax.figure.dpi
+        height=abs(positions[-1]-positions[0])
+        font=ax.yaxis.get_ticklabels()[0].get_fontsize()
+        gap=font*1.5
+        if len(xs)>max_labels:
+            gap=max(gap,height/max(1,max_labels-1))
+        selected=[0]
+        for i in range(1,len(xs)-1):
+            if abs(positions[i]-positions[selected[-1]])>=gap and abs(positions[-1]-positions[i])>=gap:
+                selected.append(i)
+        selected.append(len(xs)-1)
+        major=[xs[i] for i in selected]
+        stride=1 if len(major)==len(xs) else 2
+    elif fit_labels and len(xs)>1:
         # Neighborhood widths are actual, irregularly spaced coordinates.
         # Prefer every width when text fits; otherwise keep the endpoints
         # and thin the labels by physical distance, not list index.

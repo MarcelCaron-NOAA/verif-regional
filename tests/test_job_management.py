@@ -44,6 +44,21 @@ class JobManagementTests(unittest.TestCase):
     def write_stat(self, info, text='record'):
         (Path(info['scratch'])/'work/result.stat').write_text('VERSION MODEL\n'+text+'\n')
 
+    def test_native_plot_warns_about_incomplete_source_tasks(self):
+        from scripts.plots.run import native_source_warnings
+        cfg=dict(self.cfg,plots=[{'family':'grid2obs'}])
+        info=self.reserve()
+        jc.atomic_json(self.out/'jobs/tasks.json',[
+            'rrfs/2026121500_f012','other/2026121500_f012'])
+        warnings=native_source_warnings(cfg)
+        self.assertEqual(len(warnings),1)
+        self.assertIn('staged=1',warnings[0])
+        self.assertIn('source-wide',warnings[0])
+        # Publication, not merely a final status, proves completion.
+        self.write_stat(info)
+        execute(info,callback=lambda:None)
+        self.assertEqual(native_source_warnings(cfg),[])
+
     def test_resources_precedence_and_validation(self):
         machine=dict(account='old',memory='20gb',resources={'account':'new','cpus':4,'threads':2},
                      transfer={'memory':'1gb','queue':'dev_transfer'},scheduler='pbs')

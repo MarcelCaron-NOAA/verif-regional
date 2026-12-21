@@ -15,6 +15,7 @@ ROOT=Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from ush.plots.configuration import resolve, TYPES, FAMILIES
 from ush import job_control as jc
+from ush.preflight import section, summary
 from ush.job_config import resource_settings, scratch_settings, describe_resources, pbs_directives
 from scripts.run_attempt import execute as execute_attempt
 from ush.stats.evs_dependencies import missing_dependencies, provenance, wcoss2_dependencies
@@ -88,6 +89,42 @@ def check_requests(cfg, report=False):
     return list(dict.fromkeys(warnings))
 
 
+def native_source_warnings(cfg):
+    """Report unfinished native verification tasks, even if some STATs exist.
+
+    This is source-wide and intentionally not a record-level time/variable
+    check. Users may intentionally plot a completed subset of a request.
+    """
+    from collections import Counter
+    from ush.plots.configuration import family_models
+    warnings = []
+    selected = {ident for family in {p['family'] for p in cfg['plots']}
+                for ident in family_models(cfg, family)}
+    for ident in sorted(selected):
+        d = cfg['datasets'][ident]
+        if d['source'] != 'verif_regional' or d.get('files'):
+            continue
+        root = Path(d.get('root') or '.')
+        inventories = sorted({p for pattern in ('jobs/tasks.json', '*/jobs/tasks.json')
+                              for p in root.glob(pattern)})
+        for inventory in inventories:
+            request = inventory.parents[1].name
+            if d.get('experiment') and d['experiment'] != request:
+                continue
+            counts = Counter()
+            for relative in jc.read_json(inventory):
+                if Path(relative).parts[0].lower() == d['model'].lower():
+                    counts[jc.state(inventory.parent / relative)] += 1
+            incomplete = {state: n for state, n in counts.items()
+                          if state != 'completed'}
+            if incomplete:
+                details = ', '.join(f'{state}={n}' for state, n in sorted(incomplete.items()))
+                warnings.append(f'{ident}: {request} has unfinished verification tasks '
+                                f'({details}; source-wide, may be outside plot selection). '
+                                'Only published outputs will be read; use stats status to check coverage.')
+    return warnings
+
+
 def run(cfg, action, all_files=False, available=False, force=False, work_output=None):
     from ush.plots.ingestion import discover, schema_directory, load_family, inspect_family
     from ush.plots.selection import prepare
@@ -109,7 +146,7 @@ def run(cfg, action, all_files=False, available=False, force=False, work_output=
         return
     if action=='plan':
         print(f'Plot request: {cfg["name"]}\nOutput: {output_dir(cfg)}')
-        print('\n'+'-'*72+'\nPlot settings\n'+'-'*72)
+        section('Plot settings')
         warnings=check_requests(cfg,report=True)
         errors=[]
         blockers=[]
@@ -132,7 +169,7 @@ def run(cfg, action, all_files=False, available=False, force=False, work_output=
         if current=='completed' and not force and not blockers and not errors:
             print('Experiment completed; no new submission needed. Use --force to recompute.')
             return 0
-        print('\n'+'-'*72+'\nInput STAT files\n'+'-'*72)
+        section('Input STAT files')
         from ush.plots.configuration import family_models
         for family in families:
             for ident in family_models(cfg,family):
@@ -143,11 +180,8 @@ def run(cfg, action, all_files=False, available=False, force=False, work_output=
                     print(f'{ident}/{family}: unavailable')
                     continue
                 print(f'{ident}/{family}: {len(files)} STAT files\n  first: {files[0]}\n  last:  {files[-1]}')
-        print('\n'+'-'*72+'\nPreflight summary\n'+'-'*72)
-        print(f'Warnings: {len(warnings)}   Errors: {len(errors)}   Blockers: {len(blockers)}')
-        for warning in warnings: print(f'  WARNING: {warning}')
-        for error in errors: print(f'  ERROR: {error}')
-        for blocker in blockers: print(f'  BLOCKED: {blocker}')
+        warnings.extend(native_source_warnings(cfg))
+        summary(errors, warnings, blockers)
         if errors:
             raise ValueError('Preflight failed. Correct the errors before submitting.')
         if blockers:
@@ -390,6 +424,8 @@ def managed_plot(cfg, action, force=False, pbs=False):
         return int(current in ('unknown','submitting'))
     from ush.plots.configuration import family_models
     from ush.plots.ingestion import discover
+    for warning in native_source_warnings(cfg):
+        print(f'WARNING: {warning}')
     for family in {p['family'] for p in cfg['plots']}:
         for ident in family_models(cfg,family):
             discover(cfg,ident,family)

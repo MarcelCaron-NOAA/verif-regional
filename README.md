@@ -60,8 +60,8 @@ are separated. Set a new name for a changed scientific experiment.
 Use `stats list-settings`, `stats list-variables --model rrfs --obs metar`,
 `plot list settings`, `plot list variables` and `plot inspect MY_PLOTS.yaml`
 for discovery. `stats plan` and `plot plan` do not submit jobs or access HPSS.
-Use `stats fetch MY_STATS.yaml` to preview missing archive inputs, and
-`stats fetch MY_STATS.yaml --pbs` for an intentional transfer.
+Use `stats fetch MY_STATS.yaml --preview` to preview missing archive inputs, and
+`stats fetch MY_STATS.yaml` to submit an archive transfer if needed.
 
 ## Documentation
 
