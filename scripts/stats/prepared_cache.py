@@ -85,8 +85,20 @@ def cache_key(info, kind, inputs, dependencies, settings, output_names):
             folder = Path(runtime[var])/rel
             for name in names[kind]:
                 files.extend(sorted(p for p in folder.glob('*'+name+'*') if p.is_file()))
-    return dict(version=1, kind=kind, inputs=[file_identity(p) for p in inputs],
-                dependencies={str(p.resolve()):digest(p) for p in files if p.is_file()},
+    # The same wrapper bytes may be stored under different experiment source
+    # snapshots. Do not invalidate shared preparation for that path alone.
+    wrapper = Path(__file__).resolve().parents[2]
+    def dependency_name(path):
+        resolved = path.resolve()
+        try:
+            relative = resolved.relative_to(wrapper)
+            if relative.parts and relative.parts[0] in ('scripts','ush','parm','drivers'):
+                return 'verif-regional:' + str(relative)
+        except ValueError:
+            pass
+        return str(resolved)
+    return dict(version=2, kind=kind, inputs=[file_identity(p) for p in inputs],
+                dependencies={dependency_name(p):digest(p) for p in files if p.is_file()},
                 runtime=runtime, tools=[file_identity(p) for p in tools if p and Path(p).is_file()],
                 settings=settings, outputs=list(output_names))
 

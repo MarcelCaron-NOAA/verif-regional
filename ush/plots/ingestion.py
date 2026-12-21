@@ -310,6 +310,13 @@ def load_family(cfg, family, directory, specs=None):
         if not own: continue
         files = discover(cfg, ident, family)
         print(f'Loading {ident}/{family}: {len(files)} files (pruning to requested fields)',flush=True)
+        def file_inventory():
+            result=[]
+            for path in files:
+                st=path.stat()
+                result.append({'path':str(path),'size':st.st_size,'mtime_ns':st.st_mtime_ns})
+            return result
+        before=file_inventory()
         predicate=HeaderFilter(cfg,own,d)
         frame=read_stat(files, ident, d['model'], directory, desc=d.get('desc'),
                         predicate=predicate, shift=d.get('init_shift_hours',0), progress=True)
@@ -321,7 +328,9 @@ def load_family(cfg, family, directory, specs=None):
             frame['ORIGINAL_'+column]=frame[column]
             frame[column]=frame[column].replace(aliases)
         data.append(frame)
-        provenance[ident] = [{'path': str(p), 'size': p.stat().st_size, 'mtime_ns': p.stat().st_mtime_ns} for p in files]
+        if file_inventory()!=before:
+            raise ValueError(f'{ident}/{family}: STAT input changed while reading; retry with stable files')
+        provenance[ident]=before
     return pd.concat(data, ignore_index=True), provenance
 
 

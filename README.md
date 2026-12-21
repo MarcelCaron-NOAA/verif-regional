@@ -84,3 +84,5 @@ submodule or an explicit external EVS tree. They do not establish scientific
 equivalence for a new EVS revision; that requires representative WCOSS2 tests.
 Custom verification domains, additional machines and ensemble statistics are
 future development.
+
+For reproducible comparisons, see [Scientific regression and reproducibility](scripts/stats/regression.md).

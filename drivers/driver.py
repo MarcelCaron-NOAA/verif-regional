@@ -706,7 +706,8 @@ def write_job(s, manifest_path, info, folder):
         "radar": "run_radar.sh", "severe": "run_severe.sh",
     }.get(s.get("verification_case"), "run_grid2obs.sh")
     name = job_name(s)
-    info['command'] = ['bash', str(REPO/'scripts/stats'/runner), str(manifest_path)]
+    source = Path(info['source_snapshot']['root'])
+    info['command'] = ['bash', str(source/'scripts/stats'/runner), str(manifest_path)]
     job = folder/'run.pbs'
     record = folder/'attempt.json'
     jc.atomic_json(record, info)
@@ -718,7 +719,7 @@ def write_job(s, manifest_path, info, folder):
         f'export VR_ENV_SETUP={shlex.quote(s["env_setup"])}',
         f'export VR_FIX_ROOT={shlex.quote(s["fix_root"])}',
         f'export VR_MACHINE={shlex.quote(str(s["machine"]["name"]))}',
-        f'{shlex.quote(sys.executable)} {shlex.quote(str(REPO/"scripts/run_attempt.py"))} {shlex.quote(str(record))}',
+        f'{shlex.quote(sys.executable)} {shlex.quote(str(source/"scripts/run_attempt.py"))} {shlex.quote(str(record))}',
         '',
     ]
     job.write_text('\n'.join(lines))
@@ -739,19 +740,28 @@ def managed_layout(task, cfg):
     return task
 
 
-def stage_attempt(task, stage_fn, value, config, write=True):
+def stage_attempt(task, stage_fn, value, config, bundle, write=True):
     jobs = Path(task['job_dir'])
     folder = jobs/'attempts'/value['attempt']
     work = Path(value['scratch'])
+    from ush.reproducibility import setup_path, setup_record, staged_inputs
     child = dict(task, run_dir=str(work))
+    child['env_setup'] = setup_path(task['env_setup'], REPO, bundle)
     if task.get('outlooks'):
         child['spcotlk_root'] = str(work/'input/outlooks')
     info = dict(kind='stats', jobs=str(jobs), output=task['output_dir'],
                 case=task['case'], model=task['forecast_id'], attempt=value['attempt'],
-                scratch=str(work), keep_on_success=task['scratch']['keep_on_success'])
+                scratch=str(work), keep_on_success=task['scratch']['keep_on_success'],
+                source_snapshot=bundle)
     try:
+        info['machine_setup']=setup_record(child['env_setup'])
         manifest = stage_fn(child)
-        jc.atomic_json(folder/'manifest.json', jc.read_json(manifest))
+        staged = jc.read_json(manifest)
+        staged.update(source_snapshot=bundle, machine_setup=info['machine_setup'],
+                      staged_inputs=staged_inputs(work))
+        jc.atomic_json(manifest, staged)
+        jc.atomic_json(folder/'manifest.json', staged)
+        jc.atomic_json(folder/'attempt.json', info)
         jc.atomic_yaml(folder/'configuration.yaml', config)
         if write:
             return write_job(child, manifest, info, folder)
@@ -924,6 +934,8 @@ def execute_requests(args, config_path, raw):
         return 0
     jc.experiment(out,'stats',identity,effective)
     jc.atomic_json(out/'jobs/tasks.json',[str(Path(t['job_dir']).relative_to(out/'jobs')) for t,_,_ in all_tasks])
+    from ush.reproducibility import snapshot
+    bundle=snapshot(REPO,out/'jobs')
     staged=[]
     # Stage all selected tasks first, as before; no PBS calls on input/staging failure.
     for task,stage_fn in ready:
@@ -933,7 +945,7 @@ def execute_requests(args, config_path, raw):
             if value is None:
                 print(f'{task["case"]}: {current}; skipping')
                 continue
-            job=stage_attempt(task,stage_fn,value,effective,write=args.command!='stage')
+            job=stage_attempt(task,stage_fn,value,effective,bundle,write=args.command!='stage')
             staged.append((jobs,value['attempt'],job))
     if args.command=='submit':
         for jobs,attempt,job in staged:

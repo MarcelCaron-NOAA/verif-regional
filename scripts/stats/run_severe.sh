@@ -47,6 +47,7 @@ export NET=evs COMPONENT=cam RUN=atmos VERIF_CASE=severe
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
 # These adapter values are defined in EVS exevs_prep_*_severe.sh.
 export VERIF_GRID=G211 VERIF_GRID_DX=81.271 GAUSS_RAD=120 MXUPHL25_THRESH1=75.0
+python3 "$(dirname "$0")/record_runtime.py" "$VR_RUN_DIR"
 export DATA="$VR_RUN_DIR/work" STEP=prep
 mkdir -p "$DATA"
 cd "$DATA"
