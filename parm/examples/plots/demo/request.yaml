@@ -1,0 +1,31 @@
+# Invented STAT records, not real forecasts or observations.
+name: synthetic_demo
+models:
+  demo_control:
+    files: [stat/demo_control.stat]
+    label: Synthetic control
+    style: rrfs
+  demo_experiment:
+    files: [stat/demo_experiment.stat]
+    label: Synthetic experiment
+    style: hrrr
+dates:
+  by: valid
+  start: '20000101'
+  end: '20000102'
+selection:
+  regions: [CONUS]
+  forecast_hours: [6, 12, 18]
+plotting:
+  - type: fhrmean
+    family: grid2obs
+    observation: metar
+    variables: [TMP2m]
+    metrics: [RMSE]
+appearance:
+  show_logos: false
+runtime:
+  # Minimal test schema for these files only; not a production MET table.
+  schema_dir: tables
+output:
+  root: output

@@ -1,8 +1,10 @@
 # Example requests
 
-Choose a YAML based on what you want to verify or plot. Start with a small
-request, then add only the settings you need. All request examples use the
-current configuration conventions; the library still accepts older YAMLs.
+The examples here cover a range of verification and plotting jobs, from
+relatively simple requests to comparisons of several experiments with
+different input paths and forecast schedules. Start with whichever example
+is closest to what you want to do and add or remove settings as needed.
+Older request YAMLs are still supported.
 
 ## Quick start
 
@@ -32,9 +34,9 @@ Copy a suitable example to your own experiment directory and edit:
 
 Use `stats plan` / `plot plan` to check the actual data, then `stats submit` /
 `plot submit` and `stats status` / `plot status` with your edited YAML. Plans
-never submit jobs or query HPSS. A valid configuration is not a guarantee that
-input files or STAT records still exist. Avoid submitting a long case list
-before checking how many jobs it requests.
+never submit jobs or query HPSS. The plans help you find missing inputs before submitting jobs. Keep in mind
+that the dates in these examples may no longer be available on disk. If you
+are running a large experiment, first check how many jobs will be submitted.
 
 ## Verification
 
@@ -55,6 +57,10 @@ scientific configurations, not necessarily EVS-prepared data.
 | [multi_model.yaml](stats/multi_model.yaml) | RRFS/HRRR, model-specific lead schedule, resource overrides and prepared-observation caching |
 
 ## Plotting
+
+If you want to try the code without needing access to any operational data,
+start with the [synthetic comparison](plots/demo/README.md). Everything needed
+for its STAT input is included, and it runs locally.
 
 No verification jobs are necessary if STAT files already exist. Use
 `plot list variables` for the supported fields, and `plot inspect REQUEST.yaml`

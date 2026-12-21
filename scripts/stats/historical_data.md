@@ -1,11 +1,12 @@
-# Historical observations (WCOSS2)
+# Retro forecast and observation retrieval (WCOSS2)
 
-This is optional. Existing statistics requests without `archive` continue
-to use local inputs. Historical observations are enabled by setting a cache;
-operational forecast retrieval additionally requires explicit opt-in. Plot-only requests use STAT data, not this facility.
-EVS prep and local raw inputs still take priority under the existing
-observation settings. Experimental forecast paths are never redirected to
-operational forecasts.
+For retro verification, you may already have your experiment forecasts but
+need observations that are no longer available on disk. In this case you can
+retrieve the missing observations from HPSS. You can also request archived
+operational forecasts for supported products. Existing local data take
+priority, including prepared EVS observations when permitted by the request.
+The archive lookup will not replace experimental forecasts with operational
+ones. You do not need to retrieve anything for a plotting-only request.
 
 Add this to a normal statistics YAML:
 

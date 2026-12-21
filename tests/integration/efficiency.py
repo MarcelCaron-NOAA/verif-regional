@@ -4,6 +4,7 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
+from compare_met_stats import files
 from shlex import quote
 import subprocess
 import sys
@@ -34,7 +35,7 @@ def compare(root, mode):
             if managed.is_dir(): paths=[managed]
             if len(paths) != 1:
                 raise RuntimeError(f'Expected one run for {name}, found {paths}')
-            stats=[p for case in paths[0].glob('stats/*/*') if case.is_dir() for p in case.rglob('*.stat')] if managed.is_dir() else list(paths[0].joinpath('work').rglob('*.stat'))
+            stats = files([paths[0]/'stats' if managed.is_dir() else paths[0]/'work'])
             rows = Counter(tuple(line.split()) for file in stats
                            for line in file.read_text().splitlines()
                            if line.strip() and line.split()[0] != 'VERSION')
@@ -90,7 +91,10 @@ def generate(args):
     body = ['export VR_EVS_STEP=plots',f'export VR_EVS_ROOT={q(evs)}',
             f'export VR_FIX_ROOT={q(os.path.expandvars(machine["environment"]["fix_root"]))}',
             f'source {q(profile.parent/machine["environment"]["setup_script"])}']
-    for name, tree in [('before',base),('after',repo)]:
+    plot_order = [('before',base),('after',repo)]
+    if args.reverse_plots:
+        plot_order.reverse()
+    for name, tree in plot_order:
         cfg = dict(name='ptype',dataset_defaults=dict(source='evs',root=args.stat_root),
                    models=['rrfs','rrfsmem1','rrfsmem2','rrfsmem3','rrfsmem4','rrfsmem5','hrrr'],
                    dates=dict(by='init',start=args.start,end=args.end),
@@ -135,6 +139,7 @@ if __name__ == '__main__':
     gen.add_argument('--start',default='20261116')
     gen.add_argument('--end',default='20261209')
     gen.add_argument('--init',default='20261215')
+    gen.add_argument('--reverse-plots',action='store_true',help='Run the new plot code first to check run-order effects')
     gen.add_argument('--stat-root',default='/lfs/h1/ops/prod/com/evs/v2.0/stats/cam')
     check = commands.add_parser('compare')
     check.add_argument('directory',type=Path)

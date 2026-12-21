@@ -16,7 +16,11 @@ verification task and does not publish STAT files.
 
 ## Allocation and scratch
 
-Code defaults < machine profile < request. Both job types use:
+Resources and scratch locations are set in the machine YAML by default.
+If you know that a particular job needs more memory or less walltime, you can
+override those settings in the request. Request settings take precedence over
+the machine profile, which takes precedence over code defaults. Both job
+types accept:
 
     resources:
       memory: 8gb
