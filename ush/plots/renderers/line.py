@@ -100,7 +100,7 @@ def render(data, cfg, spec, meta, styles):
     nonnegative=nonnegative_field_metric(spec,meta)
     if vertical:
         ax.set_ylabel('Pressure Level (hPa)'); ax.set_xlabel(metric_label); ax.set_yscale('log'); ax.set_ylim(max(xs)*1.03,min(xs)/1.03)
-        discrete_axis(ax,xs,orientation='y'); ax.yaxis.set_minor_formatter(NullFormatter())
+        discrete_axis(ax,xs,orientation='y',fit_labels=True); ax.yaxis.set_minor_formatter(NullFormatter())
         metric_axis(ax,axis_metric,all_values,app,'x',nonnegative=nonnegative)
     else:
         xlabel={'fhrmean':'Forecast Lead Hour','vhrmean':f'{spec.get("hour_axis","valid").capitalize()} Hour (UTC)','timeseries':'Initialization Date' if dates['by']=='init' else 'Valid Date',
@@ -139,8 +139,9 @@ def render(data, cfg, spec, meta, styles):
             max_len=max(len(label) for _,label in annotations)
             stride=max(1,int(np.ceil(len(xs)*max(10, max_len*7+2)/width)))
             index={x:i for i,x in enumerate(xs)}
+            major_pressure=set(ax.get_yticks()) if vertical else set()
             for x,label in annotations:
-                if index[x]%stride==0:
+                if (x in major_pressure if vertical else index[x]%stride==0):
                     if vertical:
                         ax.annotate(label,xy=(1,x),xycoords=('axes fraction','data'),xytext=(6,0),textcoords='offset points',va='center',fontsize=11,color='dimgrey',ha='left')
                     else:

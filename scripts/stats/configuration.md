@@ -116,8 +116,8 @@ Common observations.evs_prep_root selects an alternative prepared-data root.
 observations.prepared_cache is false by default; true uses a private cache
 under output.root, or specify a private absolute cache path. The archive
 mapping accepts root (private cache directory) and forecasts (false unless
-opted in for operational forecasts). Run fetch for an offline preview before
-fetch --pbs. Native-only fetch uses input.products and no verification
+opted in for operational forecasts). Run `fetch --preview` for an offline preview before
+plain `fetch` (submit a transfer if needed). Native-only fetch uses input.products and no verification
 section; the product list may be set separately for each model.
 
 ## Multiple models and overrides

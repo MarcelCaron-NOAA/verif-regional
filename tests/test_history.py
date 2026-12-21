@@ -31,6 +31,27 @@ class HistoricalTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.cfg = dict(archive=dict(root=str(self.root)), observations={})
 
+    def test_fetch_default_submits_and_preview_does_not(self):
+        from types import SimpleNamespace
+        from ush.stats.hpss import fetch
+        config=self.root/'request.yaml'
+        config.write_text('test: true')
+        args=SimpleNamespace(preview=True,pbs=False,execute=False,config=config,evs_root=None)
+        machine={'scheduler':'pbs','resources':{'account':'TEST'},
+                 'transfer':{'logs':str(self.root/'logs')}}
+        needs=[dict(product='prepbufr',relative='obsproc/nam.20240506/nam.t12z.prepbufr.tm03')]
+        with patch('ush.stats.hpss.subprocess.run') as run:
+            self.assertEqual(fetch(args,self.cfg,machine,needs),0)
+            run.assert_not_called()
+            self.assertFalse((self.root/'logs').exists())
+            args.preview=False
+            self.assertEqual(fetch(args,self.cfg,machine,needs),0)
+            self.assertEqual(run.call_args[0][0][0],'qsub')
+            run.assert_called_once()
+            run.reset_mock()
+            self.assertEqual(fetch(args,self.cfg,machine,[]),0)
+            run.assert_not_called()
+
     def test_storage_date_and_version_patterns(self):
         self.assertEqual(location(CCPA), (DAY, 'com_ccpa_VERSION_ccpa.' + DAY + '.tar',
                                          './12/ccpa.t12z.03h.hrap.conus.gb2'))

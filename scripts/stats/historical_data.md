@@ -26,14 +26,14 @@ missing CCPA and NOHRSC roots default to the machine's local operational
 roots before checking the cache.
 
 ```bash
-python drivers/driver.py stats fetch request.yaml          # offline preview
-python drivers/driver.py stats fetch request.yaml --pbs    # one PBS transfer job
+python drivers/driver.py stats fetch request.yaml --preview # offline preview
+python drivers/driver.py stats fetch request.yaml           # one PBS transfer job if needed
 # Wait for it to finish successfully.
 python drivers/driver.py stats plan request.yaml
 python drivers/driver.py stats submit request.yaml
 ```
 
-`fetch` without a flag makes no HPSS calls and writes no files. It lists
+`fetch --preview` makes no HPSS calls and writes no files. Plain `fetch` submits a transfer if needed; the older explicit `--pbs` flag remains accepted. Preview lists
 the requested missing inputs (up to twelve examples), not all available
 archives. `plan` likewise does not contact HPSS. These commands can be
 used with an incomplete forecast archive to prepare observations first.

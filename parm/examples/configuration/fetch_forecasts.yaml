@@ -1,4 +1,4 @@
-# Preview with driver.py fetch; add --pbs for the actual HPSS transfer.
+# Preview with driver.py stats fetch --preview; omit --preview to submit a transfer.
 # The dates are initialization dates; no verification is requested.
 name: historical_forecasts
 models:

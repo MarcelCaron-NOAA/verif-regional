@@ -103,10 +103,12 @@ def check_field(source, entry, inventory=None):
     elif re.fullmatch(r"P\d+", level):
         vertical = f"{level[1:]} mb"
     else:
-        return (
-            f"not checked (EVS level {level!r} "
-            "needs specialized inventory selection)"
-        )
+        # Some EVS variables describe a whole profile. Do not dump its entire
+        # level list for every variable/model/case or imply it was checked.
+        levels = [v.strip() for v in level.strip("'").strip('"').split(',')]
+        if len(levels) > 1 and all(re.fullmatch(r"P\d+", v) for v in levels):
+            return f"not checked (multi-level selection: {len(levels)} pressure levels)"
+        return "not checked (specialized EVS level selection)"
 
     if not re.fullmatch(r"[A-Za-z0-9_]+", field):
         return f"not checked (unsupported field selector {field!r})"

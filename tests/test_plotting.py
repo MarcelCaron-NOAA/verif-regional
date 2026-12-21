@@ -703,14 +703,14 @@ class PlotTests(unittest.TestCase):
             cfg=resolve(path)
             with redirect_stdout(io.StringIO()) as buf:
                 run(cfg,'plan')
-            self.assertIn('Warnings: 2   Errors: 0',buf.getvalue())
+            self.assertIn('Errors: 0   Warnings: 2',buf.getvalue())
             self.assertIn('Preflight passed with warnings',buf.getvalue())
             (root/'output/test.submission').mkdir(parents=True)
             (root/'experiment/test.stat').unlink()
             with redirect_stdout(io.StringIO()) as buf:
                 with self.assertRaisesRegex(ValueError,'Preflight failed'):
                     run(cfg,'plan')
-            self.assertIn('Warnings: 2   Errors: 1   Blockers: 1',buf.getvalue())
+            self.assertIn('Errors: 1   Warnings: 2   Blockers: 1',buf.getvalue())
             self.assertIn('Choose a new name',buf.getvalue())
             self.assertIn('experiment/grid2obs: unavailable',buf.getvalue())
             raw['plots'][0]['variables']=['UGRD_VGRD10m']
@@ -730,7 +730,7 @@ class PlotTests(unittest.TestCase):
             sentinel=out/'preserve.txt'; sentinel.write_text('old result')
             with redirect_stdout(io.StringIO()) as buf:
                 self.assertEqual(main(['plan',str(path)]),1)
-            self.assertIn('Errors: 0   Blockers: 1',buf.getvalue())
+            self.assertIn('Errors: 0   Warnings: 0   Blockers: 1',buf.getvalue())
             self.assertIn('Submission blocked.',buf.getvalue())
             self.assertEqual(sentinel.read_text(),'old result')
 
@@ -790,6 +790,31 @@ class PlotTests(unittest.TestCase):
                 return original(fig,*args,**kwargs)
             with patch.object(Figure,'savefig',check):
                 render(pd.DataFrame(rows),cfg,spec,meta,root/'profile.png')
+
+    def test_dense_pressure_sample_labels_align_without_overlap(self):
+        import matplotlib.pyplot as plt
+        from ush.plots.renderers.line import render
+        from ush.plots.formatting.style import rc_settings, model_styles
+        with tempfile.TemporaryDirectory() as temp:
+            cfg=resolve(fixture(Path(temp)))
+            spec=dict(type='vertprof',family='grid2obs',observation='raob',variable='TMP',
+                      metrics=['RMSE'],appearance=cfg['appearance'],processing=cfg['processing'])
+            meta=dict(FCST_VAR='TMP',FCST_UNITS='K',OBS_VAR='TMP')
+            levels=[10,20,30,50,70]+list(range(100,1001,25))
+            rows=[dict(DATASET_ID=ident,X=x,METRIC='RMSE',VALUE=1.,
+                       FORECAST_COUNT=1,EVENT_COUNT=np.nan)
+                  for ident in cfg['datasets'] for x in levels]
+            with plt.rc_context(rc_settings(spec['appearance'],'vertprof')):
+                fig,ax=render(pd.DataFrame(rows),cfg,spec,meta,model_styles(cfg))
+                fig.canvas.draw()
+                annotations=[t for t in ax.texts if t.get_text()!='#SAMPLES']
+                self.assertEqual({t.xy[1] for t in annotations},set(ax.get_yticks()))
+                self.assertLess(len(annotations),len(levels))
+                self.assertEqual(len(ax.lines[0].get_ydata()),len(levels))
+                bounds=[t.get_window_extent(fig.canvas.get_renderer()) for t in annotations]
+                self.assertFalse(any(a.overlaps(b) for i,a in enumerate(bounds)
+                                     for b in bounds[i+1:]))
+                plt.close(fig)
 
     def test_neighborhood_labels_fit(self):
         import matplotlib.pyplot as plt

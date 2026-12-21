@@ -10,7 +10,7 @@ Use explicit workflow commands:
     python drivers/driver.py plot status REQUEST.yaml
 
 The former unprefixed verification commands, including fetch, remain aliases.
-Use `stats fetch REQUEST.yaml --pbs` for a transfer; it has its own machine
+Use `stats fetch REQUEST.yaml` for a transfer (`--preview` only lists missing inputs); it has its own machine
 transfer settings and the existing archive cache/history. It is not a
 verification task and does not publish STAT files.
 
@@ -136,3 +136,18 @@ the stats YAML normally, check status, submit again (completed tasks skip),
 then submit the plotting YAML. Run the helper's `check NEW_DIRECTORY` after
 all jobs have finished. No historical archive transfer is needed; choose a
 recent date for which the requested input files exist.
+
+### Preflight summaries and scheduler names
+
+Statistics and plotting preflights report errors, warnings and blockers in
+that order. A skipped optional GRIB inventory check is a warning, not a
+scientific pass. Missing required inputs remain errors. Uncertain statistics
+tasks remain ineligible for submission; other eligible tasks may proceed.
+Native plotting warns if the selected models have unfinished tasks in the
+source verification request (the warning covers the whole source, so it
+can include cases outside the plot selection). Only published STAT files
+are read, and intentionally plotting a completed subset is allowed.
+
+Statistics PBS display names show a compact model identifier, forecast lead,
+and stable four-character task tag, e.g. `vr_basf006_2abc`. Full model,
+date, observation, experiment and attempt details remain in the job records.

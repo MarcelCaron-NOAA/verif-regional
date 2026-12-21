@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import glob
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -590,6 +591,7 @@ def show_plan(s: dict, check_field: bool = False):
     )
     problems = issues(s)
     inventory = {}
+    s["preflight_warnings"] = []
 
     for variable in s['variables']:
         info = s['variable_info'][variable]
@@ -601,9 +603,9 @@ def show_plan(s: dict, check_field: bool = False):
             print(f"  GRIB2: {result}")
 
             if result.startswith(('MISSING:', 'FAILED:')):
-                problems.append(
-                    f"{variable} GRIB2 field check: {result}"
-                )
+                problems.append(f"{variable} GRIB2 field check: {result}")
+            elif result.startswith('not checked'):
+                s["preflight_warnings"].append(f"{variable} GRIB2: {result}")
     if problems:
         print('\nNeeds attention:')
         for problem in problems:
@@ -688,34 +690,14 @@ def stage(s: dict):
 
 
 def job_name(s: dict):
-    
-    if s.get("verification_case") == "severe":
-        job_name = f"vr_sv{s['init_date'][4:]}{s['cycle']}_f{s['fhr']:03d}"
-    elif s.get("verification_case") == "radar":
-        job_name = f"vr_rd{s['init_date'][4:]}{s['cycle']}_f{s['fhr']:03d}"
-    elif s.get("verification_case") in ("precip", "snowfall"):
-        job_name = (
-            f"vr_{s['verification_case'][0]}{s['statistic'][0]}"
-            f"{s['accumulation']:02d}_"
-            f"{s['init_date'][4:]}{s['cycle']}"
-            f"_f{s['fhr']:03d}"
-        )
-    elif s.get("observation_mapping"):
-        # Keep names short for PBS while distinguishing tasks.
-        # Example: vr_m112000_f012 or vr_r112000_f012
-        job_name = (
-            f"vr_{s['obs_type'][0]}"
-            f"{s['init_date'][4:]}{s['cycle']}"
-            f"_f{s['fhr']:03d}"
-        )
-    else:
-        # Preserve existing naming for legacy configurations.
-        job_name = (
-            f"vr_{s['init_date'][4:]}{s['cycle']}"
-            f"_f{s['fhr']:03d}"
-        )
-
-    return job_name
+    """Compact PBS display name; full identity is in the job manifest."""
+    model = s['forecast_id']
+    tag = model.rsplit('_', 1)[-1][:3].lower()
+    if re.fullmatch(r'rrfsmem[1-9]', model):
+        tag = 'm0' + model[-1]
+    identity = json.dumps([s['experiment'], model, s['case'], s['domain']])
+    token = hashlib.sha256(identity.encode()).hexdigest()[:4]
+    return f"vr_{tag}f{s['fhr']:03d}_{token}"
 
 
 def write_job(s, manifest_path, info, folder):
@@ -887,10 +869,14 @@ def execute_requests(args, config_path, raw):
         if any(Path(p).exists() for p in task['legacy_dirs']):
             raise ValueError(f'Prior legacy verification output exists for {task["case"]}. Use a new experiment name.')
     jc.experiment(out,'stats',identity)
-    print(f'Resources: {describe_resources(resources)}\nScratch: {scratch["root"]} (keep on success: {scratch["keep_on_success"]})')
+    from ush.preflight import section, summary
+    print(f'Verification request: {out.name}\nOutput: {out}')
+    section('Verification settings')
+    print(f'  Resources: {describe_resources(resources)}\n  Scratch: {scratch["root"]} (keep on success: {scratch["keep_on_success"]})')
+    section('Verification tasks and inputs')
     if args.command=='plan' and all_needs:
-        print('Archive inputs may be needed. Use stats fetch CONFIG.yaml for an offline preview.')
-    failed=False
+        print('Archive inputs may be needed. Use stats fetch CONFIG.yaml --preview for an offline preview.')
+    errors, warnings, blockers = [], [], []
     ready=[]
     inventories={}
     from collections import Counter
@@ -907,7 +893,8 @@ def execute_requests(args, config_path, raw):
         force=args.force
         if not jc.eligible(current,force):
             print(f'{label}: {current}; '+('review status before resubmitting' if current in ('unknown','submitting') else 'skipping'))
-            if current in ('unknown','submitting'): print('  WARNING: not submitting this uncertain task.')
+            if current in ('unknown','submitting'):
+                blockers.append(f'{label}: submission state uncertain; check stats status.')
             continue
         print(f"\n{'='*50}\n{label}: {current}"+(' (retry)' if current in ('failed','interrupted') else '')+f"\n{'='*50}")
         grid=show is show_plan
@@ -916,16 +903,20 @@ def execute_requests(args, config_path, raw):
         else:
             if args.check_fields: task['field_issues']=check_gridded_fields(task,inventories)
             problems=show(task)
-        if problems:
-            failed=True
-        else:
+        errors.extend(f'{label}: {problem}' for problem in problems)
+        warnings.extend(task.get('preflight_warnings', []))
+        if not problems:
             ready.append((task,stage_fn))
-    print('\nTask status: '+', '.join(f'{k}={v}' for k,v in sorted(counts.items())))
+    # Shared summary with plot plan; repeated inventory limitations are shown once.
+    summary(errors, list(dict.fromkeys(warnings)), blockers)
+    print('Task status: '+', '.join(f'{k}={v}' for k,v in sorted(counts.items())))
     if args.command=='plan':
         print(f'{len(ready)} tasks ready for submission or staging.')
-        return int(failed)
-    if failed:
+        return int(bool(errors or blockers))
+    if errors:
         raise RuntimeError('Verification preflight failed; no new jobs submitted')
+    if blockers:
+        print('Uncertain tasks will not be submitted; other eligible tasks may proceed.')
     if args.command=='submit' and len(ready)>args.max_submit:
         raise ValueError(f'{len(ready)} tasks require submission, exceeding --max-submit={args.max_submit}')
     if not ready:
@@ -963,7 +954,7 @@ def main(argv=None):
     if not explicit and (not argv or argv==['--help'] or argv==['-h']):
         print('Regional verification and plotting\n  driver.py stats --help   verification, archive retrieval and job status\n  driver.py plot --help    plotting, inspection and job status\nLegacy verification commands without stats remain supported.')
         return 0
-    parser = argparse.ArgumentParser(prog='driver.py stats',description=__doc__, epilog="For independent plotting: driver.py plot --help")
+    parser = argparse.ArgumentParser(prog='driver.py stats',description=__doc__, epilog="fetch submits an archive transfer if needed; use fetch --preview to only list missing inputs. For independent plotting: driver.py plot --help")
     parser.add_argument(
         'command',
         choices=['plan', 'stage', 'write-job', 'submit', 'status', 'list-variables', 'list-settings', 'fetch']
@@ -984,14 +975,15 @@ def main(argv=None):
     )
     parser.add_argument('--force',action='store_true',help='Recompute previously completed tasks (plan, write-job, submit)')
     transfer = parser.add_mutually_exclusive_group()
-    transfer.add_argument('--pbs', action='store_true', help='fetch: submit one archive transfer job')
+    transfer.add_argument('--preview', action='store_true', help='fetch: show missing inputs without submitting or contacting HPSS')
+    transfer.add_argument('--pbs', action='store_true', help=argparse.SUPPRESS)  # legacy explicit submission
     transfer.add_argument('--execute', action='store_true', help='fetch: run on a transfer node')
     args = parser.parse_args(argv)
     if args.force and args.command not in ('plan','write-job','submit'):
         parser.error('--force applies to plan, write-job and submit')
     if args.max_submit<1: parser.error('--max-submit must be positive')
-    if args.command != 'fetch' and (args.pbs or args.execute):
-        parser.error('--pbs and --execute apply only to fetch')
+    if args.command != 'fetch' and (args.preview or args.pbs or args.execute):
+        parser.error('--preview, --pbs and --execute apply only to fetch')
     try:
         if args.command == 'list-settings':
             print('Verification request:\n  name                     request/output name\n  models                   list of operational IDs, or mapping of custom names\n    verification_profile   rrfs, rrfsmem, hrrr (custom IDs need a profile)\n    member                 member number for rrfsmem\n    input                  per-model forecast root/template(s)\n    overrides              dates and selection\n  dates                    by: init or valid; start/end or days\n  selection                domain (default conus), init_hours, valid_hours,\n                           forecast_hours (list, range or by-hour schedule)\n  verification             one family: grid2obs, precip, snowfall, radar, severe\n  input                    common forecast root, template or templates\n  observations             prepbufr, ccpa, mrms, nohrsc, spc; optional EVS prep/cache\n  output.root              output directory\n  machine.profile          machine configuration YAML\n  resources                account, queue, memory, walltime, cpus, threads\n  scratch                  root, keep_on_success\n  archive                  root; forecasts: true only for operational data\nSee parm/examples/configuration/ and scripts/stats/configuration.md.\nFor plotting: driver.py plot list settings')
