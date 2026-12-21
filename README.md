@@ -1,8 +1,11 @@
 # verif-regional
 
-Regional deterministic and individual-member verification for model developers.
-Verification uses pinned EVS CAM scientific settings, MET and METplus; plotting
-can independently read verif-regional, operational EVS or custom MET STAT files.
+Use verif-regional to verify regional forecasts and compare model experiments.
+The verification statistics are based on EVS CAM scientific configurations and
+use MET and METplus. You can use operational or experimental forecasts, and
+prepare observations independently of operational EVS. If you already have
+STAT files (from EVS, verif-regional or another MET workflow), you can skip
+verification and go directly to plotting.
 
 ## Checkout and setup
 
@@ -38,11 +41,12 @@ forecast GRIB files or observation archives.
 
 ## Run
 
-Copy a suitable YAML from the [examples guide](parm/examples/README.md) and edit its dates,
-output name/root and any model or machine overrides. Verify paths against the
-machine; example dates are not a promise of data retention. When copying a YAML
-to another directory, update its relative `machine.profile` path (or use the
-absolute path to the machine YAML).
+Start with a YAML from the [examples guide](parm/examples/README.md) that is
+closest to the job you want to run. Change the dates, models, output name and
+paths as needed. You only need to specify settings that differ from the
+defaults. Check that the data are still available for your requested dates.
+If you copy the YAML elsewhere, update its relative `machine.profile` path
+(or use the absolute path to the machine YAML).
 
 ```sh
 python drivers/driver.py stats plan MY_STATS.yaml
@@ -54,8 +58,9 @@ python drivers/driver.py plot submit MY_PLOTS.yaml
 python drivers/driver.py plot status MY_PLOTS.yaml
 ```
 
-These are independent workflows. Normal resubmission retries confirmed
-failures without resubmitting completed or active tasks. Output lives under
+You can run either workflow on its own. If some verification tasks fail,
+submit the same request again to retry them. Completed or active tasks are
+skipped. Output lives under
 `output.root/name/`; published stats, plots, plot-ready CSVs and job records
 are separated. Set a new name for a changed scientific experiment.
 
@@ -64,6 +69,20 @@ Use `stats list-settings`, `stats list-variables --model rrfs --obs metar`,
 for discovery. `stats plan` and `plot plan` do not submit jobs or access HPSS.
 Use `stats fetch MY_STATS.yaml --preview` to preview missing archive inputs, and
 `stats fetch MY_STATS.yaml` to submit an archive transfer if needed.
+
+## Try plotting without forecast or observation data
+
+The [synthetic plotting example](parm/examples/plots/demo/README.md) includes
+all of the STAT data and a small test header table needed for the following
+command. In a Python environment with the plotting dependencies listed above,
+run:
+
+```sh
+python drivers/driver.py plot run parm/examples/plots/demo/request.yaml
+```
+
+This runs locally without PBS, HPSS, or EVS. It makes one figure comparing two
+invented experiments. The output is in the example directory.
 
 ## Documentation
 
@@ -74,6 +93,7 @@ Use `stats fetch MY_STATS.yaml --preview` to preview missing archive inputs, and
 - [Historical inputs and HPSS](scripts/stats/historical_data.md)
 - [Plotting](scripts/plots/README.md)
 - [EVS maintenance and compatibility](scripts/stats/evs_compatibility.md)
+- [Supported workflows, validation and release checks](scripts/stats/release_readiness.md)
 
 ## Development
 

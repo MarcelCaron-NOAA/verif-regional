@@ -1,6 +1,8 @@
 # Verification and plotting request configuration
 
-Run from the repository root. Verification and plotting are independent:
+Verification and plotting share much of the same YAML structure, so you
+should not have to learn a separate set of settings for each. Run the commands
+from the repository root:
 `python drivers/driver.py stats plan REQUEST.yaml` and
 `python drivers/driver.py plot plan REQUEST.yaml`. The original unprefixed
 verification commands still work. Use `stats list-settings`, `stats

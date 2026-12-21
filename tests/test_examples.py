@@ -1,5 +1,11 @@
 """Curated requests and the preserved development cases are valid offline."""
 import os
+import csv
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -27,6 +33,41 @@ class ExampleTests(unittest.TestCase):
         user = patch.dict(os.environ, {'USER': 'example_test'})
         user.start()
         self.addCleanup(user.stop)
+
+    def test_self_contained_plot_demo(self):
+        # Run the actual user-facing command from a fresh, private copy.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            demo = root / 'demo'
+            shutil.copytree(EXAMPLES / 'plots/demo', demo,
+                            ignore=shutil.ignore_patterns('output'))
+            env = dict(os.environ, MPLBACKEND='Agg')
+            for name in ('MET_BASE', 'METPLUS_BASE', 'VR_EVS_ROOT',
+                         'VERIF_REGIONAL_EVS_ROOT', 'VR_FIX_ROOT'):
+                env.pop(name, None)
+            for command in ('plan', 'run', 'status'):
+                result = subprocess.run(
+                    [sys.executable, str(ROOT/'drivers/driver.py'), 'plot',
+                     command, str(demo/'request.yaml')],
+                    cwd=str(root), env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            out = demo/'output/synthetic_demo'
+            status = json.loads((out/'jobs/status.json').read_text())
+            self.assertEqual(status['state'], 'completed')
+            self.assertFalse(Path(status['scratch']).exists())
+            figures = list((out/'plots').glob('*.png'))
+            data = list((out/'plot_data').glob('*.csv'))
+            self.assertEqual((len(figures), len(data)), (1, 1))
+            with data[0].open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 6)
+            self.assertEqual(
+                {(r['DATASET_ID'], float(r['X'])): float(r['VALUE']) for r in rows},
+                {('demo_control', 6): 2, ('demo_control', 12): 3,
+                 ('demo_control', 18): 4, ('demo_experiment', 6): 1,
+                 ('demo_experiment', 12): 2, ('demo_experiment', 18): 3})
+            self.assertTrue(all(int(r['FORECAST_COUNT']) == 2 and
+                                float(r['MATCHED_PAIRS']) == 200 for r in rows))
 
     def test_curated_plot_requests(self):
         types, families = set(), set()

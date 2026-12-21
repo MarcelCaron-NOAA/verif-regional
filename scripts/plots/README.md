@@ -1,9 +1,16 @@
 # Standalone regional plotting
 
-Run `python drivers/driver.py plot --help` from the repository. The example
-YAMLs in [parm/examples/plots/](../../parm/examples/plots/) may be copied,
-renamed, and stored anywhere (update relative machine/profile paths after moving).
-They are examples, not confirmed data-availability cases.
+If you already have MET STAT files, you can plot them without running any
+verification jobs through verif-regional. This includes the operational EVS
+statistics as well as statistics from one or more experiments. Start with a
+request in [parm/examples/plots/](../../parm/examples/plots/), or try the
+[self-contained example](../../parm/examples/plots/demo/README.md) first.
+When copying a request elsewhere, check relative file and machine paths.
+Run `python drivers/driver.py plot --help` for the available commands.
+
+The built-in definitions, labels and styles under `parm/plotting_defaults/`
+are used by the plotting code. For most jobs you will not need to edit them;
+set your preferences in the request instead.
 
 - `plot list` shows the available topics; `plot --help` explains each command.
 - `plot describe severe` provides a concrete surrogate-severe request; `plot describe fhrmean` describes a plot type. `describe` takes a type or family, not a YAML.
